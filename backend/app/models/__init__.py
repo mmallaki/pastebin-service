@@ -36,6 +36,7 @@ class Paste(Base):
     )
 
     def to_dict(self):
+        """Serialize paste to dictionary for API responses."""
         def _fmt(val):
             return val.isoformat() if hasattr(val, 'isoformat') else val
 

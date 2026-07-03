@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     # Database
     POSTGRES_SERVER: str = "localhost"
     POSTGRES_USER: str = "pastebin"
-    POSTGRES_PASSWORD: str = "pastebin_secret"
+    POSTGRES_PASSWORD: str = ""
     POSTGRES_DB: str = "pastebin"
     POSTGRES_PORT: int = 5432
     DATABASE_URL: str = ""
@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     REDIS_PASSWORD: str = ""
 
     # CORS
-    CORS_ORIGINS: List[str] = ["*"]
+    CORS_ORIGINS: List[str] = []
 
     # Rate Limiting
     RATE_LIMIT_PER_MINUTE: int = 60
@@ -32,11 +32,14 @@ class Settings(BaseSettings):
     # Monitoring
     PROMETHEUS_ENABLED: bool = True
 
+    # Telegram Bot
+    TELEGRAM_BOT_TOKEN: str = ""
+    TELEGRAM_CHAT_ID: str = ""
+
     model_config = ConfigDict(env_file=".env", case_sensitive=True, extra="ignore")
 
     def __init__(self, **values):
         super().__init__(**values)
-        # Use PostgreSQL when POSTGRES_SERVER is set (K8s/docker), SQLite for local dev
         if not self.DATABASE_URL:
             if self.POSTGRES_SERVER != "localhost":
                 self.DATABASE_URL = (
@@ -44,9 +47,7 @@ class Settings(BaseSettings):
                     f"@{self.POSTGRES_SERVER}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
                 )
             else:
-                self.DATABASE_URL = (
-                    f"sqlite+aiosqlite:///./pastebin.db"
-                )
+                self.DATABASE_URL = "sqlite+aiosqlite:///./pastebin.db"
 
 
 settings = Settings()

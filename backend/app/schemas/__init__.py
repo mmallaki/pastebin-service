@@ -5,6 +5,8 @@ from typing import Optional, List
 from datetime import datetime
 from enum import Enum
 
+MAX_PASTE_SIZE = 1_048_576  # 1MB
+
 
 class ExpirationType(str, Enum):
     """Allowed paste expiration durations."""
@@ -18,7 +20,7 @@ class ExpirationType(str, Enum):
 class PasteCreate(BaseModel):
     """Request body for creating a new paste."""
     title: Optional[str] = Field(None, max_length=255)
-    content: str = Field(..., min_length=1, max_length=1048576)  # max 1MB
+    content: str = Field(..., min_length=1, max_length=MAX_PASTE_SIZE)
     language: str = Field("text", max_length=50)
     expiration: ExpirationType = ExpirationType.ONE_DAY
 
@@ -45,9 +47,15 @@ class PasteListResponse(BaseModel):
     per_page: int
 
 
+class TopLanguage(BaseModel):
+    """Language count entry in stats."""
+    language: str
+    count: int
+
+
 class StatsResponse(BaseModel):
     """Paste statistics summary."""
     total_pastes: int
     active_pastes: int
     pastes_today: int
-    top_languages: List[dict]
+    top_languages: List[TopLanguage]

@@ -1,12 +1,18 @@
 """Paste business logic — CRUD, view counting, expiration, and cleanup."""
 
+from typing import Optional
 from sqlalchemy import select, func, or_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from datetime import datetime, timedelta, timezone
+from prometheus_client import Gauge
 
 from app.models import Paste
 from app.schemas import PasteCreate
 from app.core.database import redis_client
+
+pastebin_total_pastes = Gauge("pastebin_total_pastes", "Total number of pastes")
+pastebin_active_pastes = Gauge("pastebin_active_pastes", "Number of active (non-expired) pastes")
+pastebin_pastes_today = Gauge("pastebin_pastes_today", "Number of pastes created today")
 
 
 class PasteService:
@@ -22,6 +28,13 @@ class PasteService:
 
     def __init__(self, db: AsyncSession):
         self.db = db
+
+    @staticmethod
+    def _is_expired(paste) -> bool:
+        """Check if a paste has passed its expiration time."""
+        if paste.expires_at is None:
+            return False
+        return paste.expires_at.replace(tzinfo=None) < datetime.now(timezone.utc).replace(tzinfo=None)
 
     async def create_paste(self, paste_data: PasteCreate) -> Paste:
         """Create a new paste, setting expires_at if expiration is not 'never'."""
@@ -48,10 +61,9 @@ class PasteService:
         )
         paste = result.scalar_one_or_none()
 
-        if paste:
-            if paste.expires_at and paste.expires_at.replace(tzinfo=None) < datetime.now(timezone.utc).replace(tzinfo=None):
-                await self.delete_paste(paste.id)
-                return None
+        if paste and self._is_expired(paste):
+            await self.delete_paste(paste.id)
+            return None
 
         return paste
 
@@ -63,11 +75,15 @@ class PasteService:
         paste = result.scalar_one_or_none()
 
         if paste:
-            share_key = paste.share_key
             await self.db.delete(paste)
             await self.db.commit()
-            await redis_client.delete(f"paste:{paste_id}")
-            await redis_client.delete(f"share:{share_key}")
+            try:
+                pipe = redis_client.pipeline()
+                pipe.delete(f"paste:{paste_id}")
+                pipe.delete(f"share:{paste.share_key}")
+                await pipe.execute()
+            except Exception:
+                pass
             return True
 
         return False
@@ -79,11 +95,11 @@ class PasteService:
         )
         paste = result.scalar_one_or_none()
 
-        if paste:
-            if paste.expires_at and paste.expires_at.replace(tzinfo=None) < datetime.now(timezone.utc).replace(tzinfo=None):
-                await self.delete_paste(paste.id)
-                return None
+        if paste and self._is_expired(paste):
+            await self.delete_paste(paste.id)
+            return None
 
+        if paste:
             await self.db.execute(
                 update(Paste).where(Paste.id == paste.id).values(views=Paste.views + 1)
             )
@@ -96,14 +112,14 @@ class PasteService:
         self,
         page: int = 1,
         per_page: int = 20,
-        language: str = None,
-        search: str = None
+        language: Optional[str] = None,
+        search: Optional[str] = None,
     ) -> tuple[list[Paste], int]:
         """List non-expired pastes with optional language/search filters and pagination."""
         query = select(Paste).where(
             or_(
                 Paste.expires_at.is_(None),
-                Paste.expires_at > datetime.now(timezone.utc)
+                Paste.expires_at > datetime.now(timezone.utc),
             )
         )
 
@@ -134,7 +150,7 @@ class PasteService:
             select(func.count(Paste.id)).where(
                 or_(
                     Paste.expires_at.is_(None),
-                    Paste.expires_at > datetime.now(timezone.utc)
+                    Paste.expires_at > datetime.now(timezone.utc),
                 )
             )
         )).scalar()
@@ -151,25 +167,27 @@ class PasteService:
             .limit(10)
         )).all()
 
+        pastebin_total_pastes.set(total)
+        pastebin_active_pastes.set(active)
+        pastebin_pastes_today.set(pastes_today)
+
         return {
             "total_pastes": total,
             "active_pastes": active,
             "pastes_today": pastes_today,
-            "top_languages": [{"language": lang, "count": count} for lang, count in top_langs]
+            "top_languages": [{"language": lang, "count": count} for lang, count in top_langs],
         }
 
 
-async def cleanup_expired_pastes(db: AsyncSession = None):
+async def cleanup_expired_pastes():
     """Delete all pastes past their expires_at. Runs every 60s from the background task."""
-    own_session = db is None
-    if own_session:
-        from app.core.database import AsyncSessionLocal
-        async with AsyncSessionLocal() as db:
-            return await _cleanup(db)
-    return await _cleanup(db)
+    from app.core.database import AsyncSessionLocal
+    async with AsyncSessionLocal() as db:
+        return await _cleanup(db)
 
 
 async def _cleanup(db: AsyncSession):
+    """Internal cleanup logic for expired pastes."""
     result = await db.execute(
         select(Paste.id).where(
             Paste.expires_at.isnot(None),
@@ -181,8 +199,13 @@ async def _cleanup(db: AsyncSession):
     if not expired_ids:
         return 0
 
-    for paste_id in expired_ids:
-        await redis_client.delete(f"paste:{paste_id}")
+    try:
+        pipe = redis_client.pipeline()
+        for paste_id in expired_ids:
+            pipe.delete(f"paste:{paste_id}")
+        await pipe.execute()
+    except Exception:
+        pass
 
     await db.execute(
         Paste.__table__.delete().where(Paste.id.in_(expired_ids))
@@ -190,4 +213,3 @@ async def _cleanup(db: AsyncSession):
     await db.commit()
 
     return len(expired_ids)
-

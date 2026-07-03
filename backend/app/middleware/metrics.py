@@ -1,10 +1,14 @@
 """Prometheus metrics middleware — tracks request count and latency."""
 
+import time
+import logging
+
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-import time
 
 from app.core import settings
+
+logger = logging.getLogger(__name__)
 
 if settings.PROMETHEUS_ENABLED:
     from prometheus_client import Counter, Histogram
@@ -26,9 +30,13 @@ class MetricsMiddleware(BaseHTTPMiddleware):
     """Collects request count and latency for Prometheus monitoring."""
 
     async def dispatch(self, request: Request, call_next):
-        start_time = time.time()
-        response = await call_next(request)
-        duration = time.time() - start_time
+        start_time = time.monotonic()
+        try:
+            response = await call_next(request)
+        except Exception as e:
+            logger.error("Request failed: %s %s — %s", request.method, request.url.path, e)
+            raise
+        duration = time.monotonic() - start_time
 
         if settings.PROMETHEUS_ENABLED:
             REQUEST_COUNT.labels(

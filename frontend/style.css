@@ -112,7 +112,7 @@ select{
 button{
   background:var(--accent);color:#fff;border:none;padding:10px 20px;
   border-radius:6px;font-size:14px;font-weight:500;cursor:pointer;
-  width:100%;touch-action:manipuation;transition:all .2s;
+  width:100%;touch-action:manipulation;transition:all .2s;
 }
 button:hover{background:var(--accent2)}
 button:active{transform:scale(.98)}

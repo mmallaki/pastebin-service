@@ -1,5 +1,7 @@
 """Per-IP sliding window rate limiter using Redis counters."""
 
+import logging
+
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -7,6 +9,8 @@ from datetime import datetime, timezone
 
 from app.core.database import redis_client
 from app.core import settings
+
+logger = logging.getLogger(__name__)
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
@@ -17,21 +21,25 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if request.url.path in ("/health", "/metrics"):
             return await call_next(request)
 
-        client_ip = request.client.host
+        client_ip = request.client.host if request.client else "unknown"
         now = datetime.now(timezone.utc)
 
         minute_key = f"rate_limit:{client_ip}:{now.strftime('%Y%m%d%H%M')}"
         hour_key = f"rate_limit:{client_ip}:{now.strftime('%Y%m%d%H')}"
 
-        pipe = redis_client.pipeline()
-        pipe.incr(minute_key)
-        pipe.expire(minute_key, 60)
-        pipe.incr(hour_key)
-        pipe.expire(hour_key, 3600)
-        results = await pipe.execute()
+        try:
+            pipe = redis_client.pipeline()
+            pipe.incr(minute_key)
+            pipe.expire(minute_key, 60)
+            pipe.incr(hour_key)
+            pipe.expire(hour_key, 3600)
+            results = await pipe.execute()
 
-        minute_count = results[0]
-        hour_count = results[2]
+            minute_count = results[0]
+            hour_count = results[2]
+        except Exception as e:
+            logger.warning("Redis unavailable, skipping rate limit: %s", e)
+            return await call_next(request)
 
         if minute_count > settings.RATE_LIMIT_PER_MINUTE:
             return JSONResponse(

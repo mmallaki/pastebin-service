@@ -8,6 +8,9 @@ RUN pip install --no-cache-dir -r ./backend/requirements.txt
 COPY backend/ ./backend/
 COPY frontend/ ./frontend/
 
+RUN useradd --create-home appuser
+USER appuser
+
 ENV PYTHONPATH=/app/backend
 
 EXPOSE 8000

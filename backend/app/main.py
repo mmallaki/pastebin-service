@@ -1,11 +1,15 @@
 """FastAPI application entrypoint — sets up middleware, routes, and background tasks."""
 
 import asyncio
+import logging
 from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager
+from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
+from starlette.responses import Response, HTMLResponse
 
 from app.core import settings
 from app.core.database import engine, Base
@@ -14,14 +18,16 @@ from app.middleware.rate_limit import RateLimitMiddleware
 from app.middleware.metrics import MetricsMiddleware
 from app.services import cleanup_expired_pastes
 
+logger = logging.getLogger(__name__)
+
 
 async def _cleanup_loop():
     """Background task that deletes expired pastes every 60 seconds."""
     while True:
         try:
             await cleanup_expired_pastes()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.error("Cleanup error: %s", e)
         await asyncio.sleep(60)
 
 
@@ -39,7 +45,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Pastebin Service API",
     description="A comprehensive pastebin service with syntax highlighting and expiration",
-    version="1.0.0",
+    version=settings.VERSION,
     docs_url="/docs",
     redoc_url="/redoc",
     lifespan=lifespan,
@@ -58,16 +64,16 @@ app.add_middleware(MetricsMiddleware)
 
 app.include_router(api_router, prefix="/api/v1")
 
+HIGHLIGHT_JS_CDN = "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0"
+
 
 @app.get("/health")
 async def health_check():
-    return {"status": "healthy", "version": "1.0.0"}
+    return {"status": "healthy", "version": settings.VERSION}
 
 
 @app.get("/metrics")
 async def metrics():
-    from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
-    from starlette.responses import Response
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
@@ -79,7 +85,6 @@ async def root():
 @app.get("/view/{share_key}")
 async def view_share(share_key: str):
     """Serve a standalone HTML page for sharing pastes via short URL."""
-    from starlette.responses import HTMLResponse
     html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -88,7 +93,7 @@ async def view_share(share_key: str):
 <meta name="theme-color" content="#080c10">
 <title>Paste - {share_key}</title>
 <link rel="stylesheet" href="/static/style.css?v=5">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+<link rel="stylesheet" href="{HIGHLIGHT_JS_CDN}/styles/github-dark.min.css">
 </head>
 <body>
 <main style="max-width:640px;margin:0 auto;padding:0 16px;padding-top:24px">
@@ -116,7 +121,7 @@ async def view_share(share_key: str):
 <a href="/static/index.html" style="display:inline-block;background:var(--accent);color:#fff;border:none;padding:10px 24px;border-radius:6px;font-size:14px;text-decoration:none">Create New Paste</a>
 </div>
 </main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script src="{HIGHLIGHT_JS_CDN}/highlight.min.js"></script>
 <script>
 const SHARE_KEY = '{share_key}';
 function copyToClipboard(text) {{
@@ -162,7 +167,6 @@ fetch('/api/v1/view/' + SHARE_KEY)
     return HTMLResponse(content=html)
 
 
-# Mount the frontend SPA at /static for development serving
 FRONTEND_DIR = Path(__file__).resolve().parent.parent.parent / "frontend"
 if FRONTEND_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
