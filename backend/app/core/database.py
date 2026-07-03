@@ -12,16 +12,10 @@ class Base(DeclarativeBase):
     pass
 
 
-# SQLite requires check_same_thread=False for async access
-connect_args = {}
-if settings.DATABASE_URL.startswith("sqlite"):
-    connect_args = {"check_same_thread": False}
-
 engine = create_async_engine(
     settings.DATABASE_URL,
     echo=False,
-    pool_pre_ping=True,  # validates connections before use
-    connect_args=connect_args,
+    pool_pre_ping=True,
 )
 
 AsyncSessionLocal = async_sessionmaker(
