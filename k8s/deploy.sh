@@ -16,7 +16,11 @@ get_env() {
 }
 
 echo "=== Building backend Docker image ==="
-docker build -t mmallaki13/pastebin-backend:latest "$ROOT_DIR/backend"
+docker build -t mmallaki13/pastebin-backend:latest "$ROOT_DIR"
+
+echo ""
+echo "=== Building nginx Docker image ==="
+docker build -t mmallaki13/pastebin-nginx:latest -f "$ROOT_DIR/nginx/Dockerfile" "$ROOT_DIR"
 
 echo ""
 echo "=== Applying Kubernetes manifests ==="

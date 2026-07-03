@@ -100,9 +100,9 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
 async def get_supported_languages():
     return {
         "languages": [
-            "python", "javascript", "typescript", "java", "c", "cpp",
+            "text", "python", "javascript", "typescript", "java", "c", "cpp",
             "csharp", "go", "rust", "ruby", "php", "swift", "kotlin",
             "html", "css", "sql", "bash", "powershell", "yaml", "json",
-            "markdown", "plaintext"
+            "markdown"
         ]
     }

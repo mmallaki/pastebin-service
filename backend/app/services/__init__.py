@@ -1,9 +1,8 @@
 """Paste business logic — CRUD, view counting, expiration, and cleanup."""
 
-from sqlalchemy import select, func, or_
+from sqlalchemy import select, func, or_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from datetime import datetime, timedelta, timezone
-import json
 
 from app.models import Paste
 from app.schemas import PasteCreate
@@ -43,7 +42,7 @@ class PasteService:
         return paste
 
     async def get_paste(self, paste_id: str) -> Paste | None:
-        """Fetch paste by ID. Increments view count. Deletes if expired."""
+        """Fetch paste by ID. Deletes if expired. Does NOT increment view count."""
         result = await self.db.execute(
             select(Paste).where(Paste.id == paste_id)
         )
@@ -53,10 +52,6 @@ class PasteService:
             if paste.expires_at and paste.expires_at.replace(tzinfo=None) < datetime.now(timezone.utc).replace(tzinfo=None):
                 await self.delete_paste(paste.id)
                 return None
-
-            paste.views += 1
-            await self.db.commit()
-            await self.db.refresh(paste)
 
         return paste
 
@@ -89,7 +84,9 @@ class PasteService:
                 await self.delete_paste(paste.id)
                 return None
 
-            paste.views += 1
+            await self.db.execute(
+                update(Paste).where(Paste.id == paste.id).values(views=Paste.views + 1)
+            )
             await self.db.commit()
             await self.db.refresh(paste)
 
@@ -167,30 +164,30 @@ async def cleanup_expired_pastes(db: AsyncSession = None):
     own_session = db is None
     if own_session:
         from app.core.database import AsyncSessionLocal
-        db = AsyncSessionLocal()
+        async with AsyncSessionLocal() as db:
+            return await _cleanup(db)
+    return await _cleanup(db)
 
-    try:
-        result = await db.execute(
-            select(Paste.id).where(
-                Paste.expires_at.isnot(None),
-                Paste.expires_at < datetime.now(timezone.utc),
-            )
+
+async def _cleanup(db: AsyncSession):
+    result = await db.execute(
+        select(Paste.id).where(
+            Paste.expires_at.isnot(None),
+            Paste.expires_at < datetime.now(timezone.utc),
         )
-        expired_ids = [row[0] for row in result.all()]
+    )
+    expired_ids = [row[0] for row in result.all()]
 
-        if not expired_ids:
-            return 0
+    if not expired_ids:
+        return 0
 
-        for paste_id in expired_ids:
-            await redis_client.delete(f"paste:{paste_id}")
+    for paste_id in expired_ids:
+        await redis_client.delete(f"paste:{paste_id}")
 
-        await db.execute(
-            Paste.__table__.delete().where(Paste.id.in_(expired_ids))
-        )
-        await db.commit()
+    await db.execute(
+        Paste.__table__.delete().where(Paste.id.in_(expired_ids))
+    )
+    await db.commit()
 
-        return len(expired_ids)
-    finally:
-        if own_session:
-            await db.close()
+    return len(expired_ids)
 
