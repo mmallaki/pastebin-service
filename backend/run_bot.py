@@ -15,6 +15,11 @@ import sys
 import httpx
 from pathlib import Path
 
+# Clear proxy env vars that conflict with httpx/telegram bot
+for var in list(os.environ):
+    if "proxy" in var.lower():
+        del os.environ[var]
+
 # Load .env from backend directory
 env_path = Path(__file__).parent / ".env"
 if env_path.exists():
@@ -186,6 +191,19 @@ def main():
     if not token:
         print("ERROR: TELEGRAM_BOT_TOKEN not set in .env or environment")
         sys.exit(1)
+
+    # Check for proxy settings — fix socks:// to socks5://
+    proxy_url = os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY") or os.environ.get("https_proxy") or os.environ.get("http_proxy")
+    if proxy_url and proxy_url.startswith("socks://"):
+        proxy_url = proxy_url.replace("socks://", "socks5://", 1)
+        os.environ["HTTPS_PROXY"] = proxy_url
+        os.environ["HTTP_PROXY"] = proxy_url
+        print(f"Fixed proxy URL: {proxy_url}")
+
+    if proxy_url:
+        print(f"Using proxy: {proxy_url}")
+    else:
+        print("No proxy configured. If Telegram is blocked, set HTTPS_PROXY in .env")
 
     print(f"Starting Telegram bot...")
     print(f"Make sure backend is running: docker compose up -d")
