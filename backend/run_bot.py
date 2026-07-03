@@ -110,8 +110,38 @@ async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def cmd_requests(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Query Prometheus for live request metrics."""
+    prom_url = "http://localhost:9090"
+    rate = "N/A"
+    error_rate = "N/A"
+    latency = "N/A"
+    async with httpx.AsyncClient() as client:
+        try:
+            resp = await client.get(f"{prom_url}/api/v1/query", params={"query": "sum(rate(http_requests_total[5m]))"}, timeout=5)
+            if resp.status_code == 200 and resp.json()["data"]["result"]:
+                rate = f"{float(resp.json()['data']['result'][0]['value'][1]):.1f}"
+        except Exception:
+            pass
+        try:
+            resp = await client.get(f"{prom_url}/api/v1/query", params={"query": "sum(rate(http_requests_total{status_code=~\"5..\"}[5m])) / sum(rate(http_requests_total[5m])) * 100"}, timeout=5)
+            if resp.status_code == 200 and resp.json()["data"]["result"]:
+                val = float(resp.json()["data"]["result"][0]["value"][1])
+                error_rate = f"{val:.1f}" if val == val else "0.0"
+        except Exception:
+            pass
+        try:
+            resp = await client.get(f"{prom_url}/api/v1/query", params={"query": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))"}, timeout=5)
+            if resp.status_code == 200 and resp.json()["data"]["result"]:
+                val = float(resp.json()["data"]["result"][0]["value"][1])
+                latency = f"{val*1000:.0f}ms" if val == val else "N/A"
+        except Exception:
+            pass
+
     await safe_reply(update.message,
-        "<b>Request Metrics</b>\n\n  (Connect to Prometheus for live metrics)",
+        f"<b>Request Metrics</b>\n\n"
+        f"  Rate: <b>{rate}</b> req/s\n"
+        f"  Error rate: <b>{error_rate}</b>%\n"
+        f"  Latency (p95): <b>{latency}</b>",
     )
 
 
