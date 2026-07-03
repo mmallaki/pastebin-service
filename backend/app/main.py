@@ -20,6 +20,9 @@ from app.services import cleanup_expired_pastes
 
 logger = logging.getLogger(__name__)
 
+# Telegram bot (lazy init — only starts if token is configured)
+_bot_app = None
+
 
 async def _cleanup_loop():
     """Background task that deletes expired pastes every 60 seconds."""
@@ -31,14 +34,75 @@ async def _cleanup_loop():
         await asyncio.sleep(60)
 
 
+async def _start_telegram_bot():
+    """Initialize and start the Telegram bot polling loop. Non-fatal on failure."""
+    global _bot_app
+    if not settings.TELEGRAM_BOT_TOKEN:
+        return
+
+    from telegram.ext import ApplicationBuilder, CommandHandler
+    from app.bot.handlers import (
+        cmd_start, cmd_help, cmd_status, cmd_stats, cmd_requests,
+        cmd_create, cmd_view, cmd_list, cmd_delete, cmd_languages,
+    )
+
+    _bot_app = (
+        ApplicationBuilder()
+        .token(settings.TELEGRAM_BOT_TOKEN)
+        .build()
+    )
+
+    _bot_app.add_handler(CommandHandler("start", cmd_start))
+    _bot_app.add_handler(CommandHandler("help", cmd_help))
+    _bot_app.add_handler(CommandHandler("status", cmd_status))
+    _bot_app.add_handler(CommandHandler("stats", cmd_stats))
+    _bot_app.add_handler(CommandHandler("requests", cmd_requests))
+    _bot_app.add_handler(CommandHandler("create", cmd_create))
+    _bot_app.add_handler(CommandHandler("view", cmd_view))
+    _bot_app.add_handler(CommandHandler("list", cmd_list))
+    _bot_app.add_handler(CommandHandler("delete", cmd_delete))
+    _bot_app.add_handler(CommandHandler("languages", cmd_languages))
+
+    try:
+        await _bot_app.initialize()
+        await _bot_app.start()
+        await _bot_app.updater.start_polling()
+        logger.info("Telegram bot started")
+    except Exception as e:
+        logger.warning("Telegram bot failed to start (will retry): %s", e)
+        _bot_app = None
+
+
+async def _stop_telegram_bot():
+    """Stop the Telegram bot gracefully."""
+    global _bot_app
+    if _bot_app:
+        await _bot_app.updater.stop()
+        await _bot_app.stop()
+        await _bot_app.shutdown()
+        _bot_app = None
+        logger.info("Telegram bot stopped")
+
+
+async def _bot_retry_loop():
+    """Retry starting the bot every 30 seconds until it succeeds."""
+    while True:
+        if _bot_app is None and settings.TELEGRAM_BOT_TOKEN:
+            await _start_telegram_bot()
+        await asyncio.sleep(30)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Startup: create DB tables. Shutdown: cancel cleanup task, dispose engine."""
+    """Startup: create DB tables, start bot. Shutdown: cancel tasks, stop bot, dispose engine."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    task = asyncio.create_task(_cleanup_loop())
+    cleanup_task = asyncio.create_task(_cleanup_loop())
+    bot_task = asyncio.create_task(_bot_retry_loop())
     yield
-    task.cancel()
+    cleanup_task.cancel()
+    bot_task.cancel()
+    await _stop_telegram_bot()
     await engine.dispose()
 
 

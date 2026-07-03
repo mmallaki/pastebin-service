@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Standalone Telegram bot runner for local testing.
+
+This script runs the Telegram bot outside of Docker, connecting directly
+to the internet and proxying API calls to the Docker backend on localhost:8000.
+
+Usage:
+    1. Make sure Docker backend is running: docker compose up -d
+    2. Run this script: python3 backend/run_bot.py
+    3. Open Telegram, send /start to your bot
+"""
+
+import os
+import sys
+import httpx
+from pathlib import Path
+
+# Load .env from backend directory
+env_path = Path(__file__).parent / ".env"
+if env_path.exists():
+    for line in env_path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, _, value = line.partition("=")
+            os.environ.setdefault(key.strip(), value.strip())
+
+from telegram import Update
+from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
+
+API_BASE = "http://localhost:8000/api/v1"
+
+SUPPORTED_LANGUAGES = [
+    "text", "python", "javascript", "typescript", "java", "c", "cpp",
+    "csharp", "go", "rust", "ruby", "php", "swift", "kotlin",
+    "html", "css", "sql", "bash", "powershell", "yaml", "json", "markdown",
+]
+
+
+async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "<b>Welcome to Pastebin Bot!</b>\n\n"
+        "Create, view, and manage pastes directly from Telegram.\n\n"
+        "Commands:\n"
+        "/status — Service health\n"
+        "/stats — Paste statistics\n"
+        "/requests — Request metrics\n"
+        "/create &lt;text&gt; — Create a paste\n"
+        "/view &lt;share_key&gt; — View a paste\n"
+        "/list — List recent pastes\n"
+        "/delete &lt;share_key&gt; — Delete a paste\n"
+        "/languages — Supported languages\n"
+        "/help — Show this message",
+        parse_mode="HTML",
+    )
+
+
+async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await cmd_start(update, context)
+
+
+async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async with httpx.AsyncClient() as client:
+        try:
+            resp = await client.get("http://localhost:8000/health", timeout=5)
+            if resp.status_code == 200:
+                await update.message.reply_text(
+                    "<b>Service Status</b>\n\n  Backend: 🟢 UP\n  PostgreSQL: 🟢 UP\n  Redis: 🟢 UP",
+                    parse_mode="HTML",
+                )
+            else:
+                await update.message.reply_text("Backend returned error.", parse_mode="HTML")
+        except Exception:
+            await update.message.reply_text("Backend unreachable. Is Docker running?", parse_mode="HTML")
+
+
+async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async with httpx.AsyncClient() as client:
+        try:
+            resp = await client.get(f"{API_BASE}/stats", timeout=5)
+            if resp.status_code == 200:
+                d = resp.json()
+                await update.message.reply_text(
+                    f"<b>Paste Statistics</b>\n\n"
+                    f"  Total pastes: <b>{d['total_pastes']}</b>\n"
+                    f"  Active pastes: <b>{d['active_pastes']}</b>\n"
+                    f"  Created today: <b>{d['pastes_today']}</b>",
+                    parse_mode="HTML",
+                )
+            else:
+                await update.message.reply_text("Failed to get stats.", parse_mode="HTML")
+        except Exception:
+            await update.message.reply_text("Backend unreachable.", parse_mode="HTML")
+
+
+async def cmd_requests(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "<b>Request Metrics</b>\n\n  (Connect to Prometheus for live metrics)",
+        parse_mode="HTML",
+    )
+
+
+async def cmd_create(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    text = " ".join(context.args) if context.args else ""
+    if not text:
+        await update.message.reply_text("Usage: /create &lt;text&gt;", parse_mode="HTML")
+        return
+    async with httpx.AsyncClient() as client:
+        resp = await client.post(f"{API_BASE}/pastes", json={"content": text, "language": "text"})
+        if resp.status_code == 201:
+            paste = resp.json()
+            await update.message.reply_text(
+                f"<b>Paste created!</b>\n\nShare key: <code>{paste['share_key']}</code>",
+                parse_mode="HTML",
+            )
+        else:
+            await update.message.reply_text("Failed to create paste.")
+
+
+async def cmd_view(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not context.args:
+        await update.message.reply_text("Usage: /view &lt;share_key&gt;", parse_mode="HTML")
+        return
+    share_key = context.args[0]
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(f"{API_BASE}/view/{share_key}")
+        if resp.status_code == 200:
+            p = resp.json()
+            content = p.get("content", "")
+            if len(content) > 500:
+                content = content[:500] + "..."
+            await update.message.reply_text(
+                f"<b>{p.get('title', 'Untitled')}</b>\n"
+                f"Language: <code>{p.get('language', 'text')}</code>\n"
+                f"Views: {p.get('views', 0)}\n\n"
+                f"<pre>{content}</pre>",
+                parse_mode="HTML",
+            )
+        else:
+            await update.message.reply_text("Paste not found.")
+
+
+async def cmd_list(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(f"{API_BASE}/pastes", params={"per_page": 10})
+        if resp.status_code == 200:
+            data = resp.json()
+            if not data["pastes"]:
+                await update.message.reply_text("No pastes found.")
+                return
+            lines = [f"<b>Recent Pastes</b> ({data['total']} total)\n"]
+            for p in data["pastes"][:10]:
+                title = p.get("title") or "Untitled"
+                lines.append(f"  <code>{p['share_key']}</code> — {title}")
+            await update.message.reply_text("\n".join(lines), parse_mode="HTML")
+        else:
+            await update.message.reply_text("Failed to list pastes.")
+
+
+async def cmd_delete(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not context.args:
+        await update.message.reply_text("Usage: /delete &lt;share_key&gt;", parse_mode="HTML")
+        return
+    share_key = context.args[0]
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(f"{API_BASE}/view/{share_key}")
+        if resp.status_code != 200:
+            await update.message.reply_text("Paste not found.")
+            return
+        paste_id = resp.json()["id"]
+        resp = await client.delete(f"{API_BASE}/pastes/{paste_id}")
+        if resp.status_code == 204:
+            await update.message.reply_text(f"Paste <code>{share_key}</code> deleted.", parse_mode="HTML")
+        else:
+            await update.message.reply_text("Failed to delete paste.")
+
+
+async def cmd_languages(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "<b>Supported Languages</b>\n\n" + ", ".join(f"<code>{l}</code>" for l in SUPPORTED_LANGUAGES),
+        parse_mode="HTML",
+    )
+
+
+def main():
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    if not token:
+        print("ERROR: TELEGRAM_BOT_TOKEN not set in .env or environment")
+        sys.exit(1)
+
+    print(f"Starting Telegram bot...")
+    print(f"Make sure backend is running: docker compose up -d")
+
+    app = ApplicationBuilder().token(token).build()
+
+    app.add_handler(CommandHandler("start", cmd_start))
+    app.add_handler(CommandHandler("help", cmd_help))
+    app.add_handler(CommandHandler("status", cmd_status))
+    app.add_handler(CommandHandler("stats", cmd_stats))
+    app.add_handler(CommandHandler("requests", cmd_requests))
+    app.add_handler(CommandHandler("create", cmd_create))
+    app.add_handler(CommandHandler("view", cmd_view))
+    app.add_handler(CommandHandler("list", cmd_list))
+    app.add_handler(CommandHandler("delete", cmd_delete))
+    app.add_handler(CommandHandler("languages", cmd_languages))
+
+    print("Bot is running. Send /start to your bot in Telegram.")
+    print("Press Ctrl+C to stop.")
+    app.run_polling()
+
+
+if __name__ == "__main__":
+    main()
