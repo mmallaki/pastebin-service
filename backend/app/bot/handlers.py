@@ -4,6 +4,8 @@ import httpx
 from telegram import Update
 from telegram.ext import ContextTypes
 
+from app.constants import SUPPORTED_LANGUAGES
+from app.core import settings
 from app.bot.monitoring import (
     get_service_health,
     get_paste_stats,
@@ -20,15 +22,10 @@ from app.bot.templates import (
     format_languages,
 )
 
-API_BASE = "http://localhost:8000/api/v1"
-SUPPORTED_LANGUAGES = [
-    "text", "python", "javascript", "typescript", "java", "c", "cpp",
-    "csharp", "go", "rust", "ruby", "php", "swift", "kotlin",
-    "html", "css", "sql", "bash", "powershell", "yaml", "json", "markdown",
-]
+API_BASE = f"{settings.BACKEND_URL}/api/v1"
 
 
-async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /start — welcome message."""
     await update.message.reply_text(
         "<b>Welcome to Pastebin Bot!</b>\n\n"
@@ -47,24 +44,24 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
-async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /help — show all commands."""
     await cmd_start(update, context)
 
 
-async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /status — service health check."""
     health = await get_service_health()
     await update.message.reply_text(format_status(health), parse_mode="HTML")
 
 
-async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /stats — paste statistics."""
     stats = await get_paste_stats()
     await update.message.reply_text(format_stats(stats), parse_mode="HTML")
 
 
-async def cmd_requests(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_requests(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /requests — request rate, error rate, latency."""
     rate = await get_request_rate()
     error_rate = await get_error_rate()
@@ -74,7 +71,7 @@ async def cmd_requests(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
-async def cmd_create(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_create(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /create <text> — create a paste."""
     text = " ".join(context.args) if context.args else ""
     if not text:
@@ -99,7 +96,7 @@ async def cmd_create(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Failed to create paste.")
 
 
-async def cmd_view(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_view(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /view <share_key> — view a paste."""
     if not context.args:
         await update.message.reply_text("Usage: /view &lt;share_key&gt;", parse_mode="HTML")
@@ -116,7 +113,7 @@ async def cmd_view(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Paste not found.")
 
 
-async def cmd_list(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_list(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /list — list recent pastes."""
     async with httpx.AsyncClient() as client:
         resp = await client.get(f"{API_BASE}/pastes", params={"per_page": 10})
@@ -129,7 +126,7 @@ async def cmd_list(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Failed to list pastes.")
 
 
-async def cmd_delete(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_delete(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /delete <share_key> — delete a paste."""
     if not context.args:
         await update.message.reply_text("Usage: /delete &lt;share_key&gt;", parse_mode="HTML")
@@ -152,6 +149,6 @@ async def cmd_delete(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text("Failed to delete paste.")
 
 
-async def cmd_languages(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_languages(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /languages — list supported languages."""
     await update.message.reply_text(format_languages(SUPPORTED_LANGUAGES), parse_mode="HTML")

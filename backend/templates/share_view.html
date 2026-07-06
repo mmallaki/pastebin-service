@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#080c10">
+<title>Paste - {share_key}</title>
+<link rel="stylesheet" href="/static/style.css?v=5">
+<link rel="stylesheet" href="{highlight_cdn}/styles/github-dark.min.css">
+</head>
+<body>
+<main style="max-width:640px;margin:0 auto;padding:0 16px;padding-top:24px">
+<div id="loading" class="empty-state">Loading paste...</div>
+<div id="paste-view" style="display:none">
+<a class="back" href="/static/index.html">&larr; Home</a>
+<h2 id="paste-title"></h2>
+<div class="meta">
+<span id="paste-lang" class="badge"></span>
+<span id="paste-date"></span>
+<span id="paste-views"></span>
+</div>
+<div class="sunken">
+<pre><code id="paste-code"></code></pre>
+</div>
+<div class="row">
+<button class="btn-copy" onclick="copyKey()">Copy Key</button>
+<button class="btn-copy" onclick="copyLink()">Copy Link</button>
+</div>
+</div>
+<div id="not-found" style="display:none;text-align:center;padding:40px 16px">
+<div style="font-size:48px;margin-bottom:16px">?</div>
+<h2 style="color:var(--text);margin-bottom:8px">Paste not found</h2>
+<p style="color:var(--dim);font-size:14px;margin-bottom:24px">This paste may have been deleted or expired.</p>
+<a href="/static/index.html" style="display:inline-block;background:var(--accent);color:#fff;border:none;padding:10px 24px;border-radius:6px;font-size:14px;text-decoration:none">Create New Paste</a>
+</div>
+</main>
+<script src="{highlight_cdn}/highlight.min.js"></script>
+<script>
+const SHARE_KEY = '{share_key}';
+function copyToClipboard(text) {{
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).catch(() => fbCopy(text));
+  else fbCopy(text);
+}}
+function fbCopy(text) {{
+  const t = document.createElement('textarea');
+  t.value = text; t.style.position = 'fixed'; t.style.left = '-9999px';
+  document.body.appendChild(t); t.select(); document.execCommand('copy');
+  document.body.removeChild(t);
+}}
+function copyKey() {{ copyToClipboard(SHARE_KEY); showToast('Copied'); }}
+function copyLink() {{ copyToClipboard(location.href); showToast('Link copied'); }}
+function showToast(msg) {{
+  let t = document.getElementById('toast');
+  if (!t) {{ t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; document.body.appendChild(t); }}
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2000);
+}}
+fetch('/api/v1/view/' + SHARE_KEY)
+  .then(r => {{ if (!r.ok) throw new Error(); return r.json(); }})
+  .then(p => {{
+    document.getElementById('loading').style.display = 'none';
+    document.getElementById('paste-view').style.display = 'block';
+    document.getElementById('paste-title').textContent = p.title || 'Untitled';
+    document.getElementById('paste-lang').textContent = p.language;
+    document.getElementById('paste-date').textContent = new Date(p.created_at).toLocaleString();
+    document.getElementById('paste-views').textContent = p.views + ' view' + (p.views !== 1 ? 's' : '');
+    const code = document.getElementById('paste-code');
+    code.textContent = p.content;
+    code.className = 'language-' + p.language;
+    if (window.hljs) hljs.highlightElement(code);
+    document.title = (p.title || 'Untitled') + ' - Pastebin';
+  }})
+  .catch(() => {{
+    document.getElementById('loading').style.display = 'none';
+    document.getElementById('not-found').style.display = 'block';
+  }});
+</script>
+</body>
+</html>

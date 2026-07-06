@@ -9,7 +9,7 @@ import string
 from app.core.database import Base
 
 
-def generate_share_key():
+def generate_share_key() -> str:
     """Generate an 8-char alphanumeric key for paste sharing."""
     alphabet = string.ascii_lowercase + string.digits
     return ''.join(secrets.choice(alphabet) for _ in range(8))
@@ -35,7 +35,7 @@ class Paste(Base):
         Index("idx_pastes_language", "language"),
     )
 
-    def to_dict(self):
+    def to_dict(self) -> dict:
         """Serialize paste to dictionary for API responses."""
         def _fmt(val):
             return val.isoformat() if hasattr(val, 'isoformat') else val

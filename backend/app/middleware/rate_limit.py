@@ -4,7 +4,7 @@ import logging
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from datetime import datetime, timezone
 
 from app.core.database import redis_client
@@ -17,7 +17,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     """Tracks per-IP request counts in Redis. Returns 429 when limits exceeded.
     Bypasses /health and /metrics so probes aren't counted."""
 
-    async def dispatch(self, request: Request, call_next):
+    async def dispatch(self, request: Request, call_next) -> Response:
         if request.url.path in ("/health", "/metrics"):
             return await call_next(request)
 
@@ -66,6 +66,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         response = await call_next(request)
         response.headers["X-RateLimit-Limit"] = str(settings.RATE_LIMIT_PER_MINUTE)
         response.headers["X-RateLimit-Remaining"] = str(
-            settings.RATE_LIMIT_PER_MINUTE - minute_count
+            max(0, settings.RATE_LIMIT_PER_MINUTE - minute_count)
+        )
+        response.headers["X-RateLimit-HourLimit"] = str(settings.RATE_LIMIT_PER_HOUR)
+        response.headers["X-RateLimit-HourRemaining"] = str(
+            max(0, settings.RATE_LIMIT_PER_HOUR - hour_count)
         )
         return response

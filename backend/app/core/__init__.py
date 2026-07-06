@@ -1,7 +1,6 @@
 """Application settings loaded from .env file with sensible defaults."""
 from pydantic_settings import BaseSettings
 from pydantic import ConfigDict
-from typing import List
 
 
 class Settings(BaseSettings):
@@ -23,7 +22,7 @@ class Settings(BaseSettings):
     REDIS_PASSWORD: str = ""
 
     # CORS
-    CORS_ORIGINS: List[str] = []
+    CORS_ORIGINS: list[str] = []
 
     # Rate Limiting
     RATE_LIMIT_PER_MINUTE: int = 60
@@ -35,6 +34,10 @@ class Settings(BaseSettings):
     # Telegram Bot
     TELEGRAM_BOT_TOKEN: str = ""
     TELEGRAM_CHAT_ID: str = ""
+
+    # Service URLs (used by bot and monitoring)
+    BACKEND_URL: str = "http://localhost:8000"
+    PROMETHEUS_URL: str = "http://localhost:9090"
 
     model_config = ConfigDict(env_file=".env", case_sensitive=True, extra="ignore")
 

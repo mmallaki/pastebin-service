@@ -1,14 +1,18 @@
 """Prometheus query helpers for the Telegram bot."""
 
+import logging
+
 import httpx
 
-PROMETHEUS_URL = "http://localhost:9090"
+from app.core import settings
+
+logger = logging.getLogger(__name__)
 
 
 async def query_prometheus(expr: str) -> dict | None:
     """Execute an instant Prometheus query and return the result."""
     async with httpx.AsyncClient() as client:
-        resp = await client.get(f"{PROMETHEUS_URL}/api/v1/query", params={"query": expr})
+        resp = await client.get(f"{settings.PROMETHEUS_URL}/api/v1/query", params={"query": expr})
         if resp.status_code == 200:
             data = resp.json()
             if data.get("status") == "success":
@@ -21,10 +25,10 @@ async def get_service_health() -> dict:
     result = {"backend": False, "postgres": False, "redis": False}
     async with httpx.AsyncClient() as client:
         try:
-            resp = await client.get("http://localhost:8000/health", timeout=5)
+            resp = await client.get(f"{settings.BACKEND_URL}/health", timeout=5)
             result["backend"] = resp.status_code == 200
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning("Failed to reach backend at %s: %s", settings.BACKEND_URL, e)
     data = await query_prometheus('up')
     if data and data.get("result"):
         for item in data["result"]:

@@ -33,13 +33,10 @@ if env_path.exists():
 from telegram import Update
 from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
 
-API_BASE = "http://localhost:8000/api/v1"
+from app.constants import SUPPORTED_LANGUAGES
+from app.core import settings
 
-SUPPORTED_LANGUAGES = [
-    "text", "python", "javascript", "typescript", "java", "c", "cpp",
-    "csharp", "go", "rust", "ruby", "php", "swift", "kotlin",
-    "html", "css", "sql", "bash", "powershell", "yaml", "json", "markdown",
-]
+API_BASE = f"{settings.BACKEND_URL}/api/v1"
 
 
 async def safe_reply(message, text, retries=3, delay=2):
@@ -80,7 +77,7 @@ async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
     async with httpx.AsyncClient() as client:
         try:
-            resp = await client.get("http://localhost:8000/health", timeout=5)
+            resp = await client.get(f"{settings.BACKEND_URL}/health", timeout=5)
             if resp.status_code == 200:
                 await safe_reply(update.message,
                     "<b>Service Status</b>\n\n  Backend: 🟢 UP\n  PostgreSQL: 🟢 UP\n  Redis: 🟢 UP",
@@ -111,7 +108,7 @@ async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def cmd_requests(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Query Prometheus for live request metrics."""
-    prom_url = "http://localhost:9090"
+    prom_url = settings.PROMETHEUS_URL
     rate = "N/A"
     error_rate = "N/A"
     latency = "N/A"

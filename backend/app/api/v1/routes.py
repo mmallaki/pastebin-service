@@ -2,8 +2,8 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import Optional
 
+from app.constants import SUPPORTED_LANGUAGES
 from app.core.database import get_db
 from app.schemas import (
     PasteCreate, PasteResponse,
@@ -18,7 +18,7 @@ router = APIRouter()
 async def create_paste(
     paste_data: PasteCreate,
     db: AsyncSession = Depends(get_db),
-):
+) -> dict:
     """Create a new paste."""
     service = PasteService(db)
     paste = await service.create_paste(paste_data)
@@ -29,7 +29,7 @@ async def create_paste(
 async def get_paste(
     paste_id: str,
     db: AsyncSession = Depends(get_db),
-):
+) -> dict:
     """Retrieve a paste by ID."""
     service = PasteService(db)
     paste = await service.get_paste(paste_id)
@@ -44,7 +44,7 @@ async def get_paste(
 async def get_paste_by_key(
     share_key: str,
     db: AsyncSession = Depends(get_db),
-):
+) -> dict:
     """Retrieve a paste by share key."""
     service = PasteService(db)
     paste = await service.get_paste_by_share_key(share_key)
@@ -59,7 +59,7 @@ async def get_paste_by_key(
 async def delete_paste(
     paste_id: str,
     db: AsyncSession = Depends(get_db),
-):
+) -> None:
     """Delete a paste by ID."""
     service = PasteService(db)
     deleted = await service.delete_paste(paste_id)
@@ -67,17 +67,15 @@ async def delete_paste(
     if not deleted:
         raise HTTPException(status_code=404, detail="Paste not found")
 
-    return None
-
 
 @router.get("/pastes", response_model=PasteListResponse)
 async def list_pastes(
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=1, le=100),
-    language: Optional[str] = None,
-    search: Optional[str] = None,
+    language: str | None = None,
+    search: str | None = None,
     db: AsyncSession = Depends(get_db),
-):
+) -> dict:
     """List pastes with optional filters and pagination."""
     service = PasteService(db)
     pastes, total = await service.list_pastes(
@@ -96,20 +94,13 @@ async def list_pastes(
 
 
 @router.get("/stats", response_model=StatsResponse)
-async def get_stats(db: AsyncSession = Depends(get_db)):
+async def get_stats(db: AsyncSession = Depends(get_db)) -> dict:
     """Get aggregate paste statistics."""
     service = PasteService(db)
     return await service.get_stats()
 
 
 @router.get("/languages")
-async def get_supported_languages():
+async def get_supported_languages() -> dict:
     """Return list of supported languages."""
-    return {
-        "languages": [
-            "text", "python", "javascript", "typescript", "java", "c", "cpp",
-            "csharp", "go", "rust", "ruby", "php", "swift", "kotlin",
-            "html", "css", "sql", "bash", "powershell", "yaml", "json",
-            "markdown",
-        ]
-    }
+    return {"languages": SUPPORTED_LANGUAGES}

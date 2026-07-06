@@ -1,160 +1,290 @@
 # Pastebin Service
 
-A full-featured Pastebin service with Telegram bot integration, Prometheus monitoring, and Grafana dashboards. Built with FastAPI, PostgreSQL, Redis, and deployed via Docker Compose or Kubernetes.
+A self-hosted pastebin alternative with Telegram bot integration, Prometheus/Grafana monitoring, and full Kubernetes deployment support.
+
+Built with **FastAPI**, **PostgreSQL**, **Redis**, and a **Matrix-themed** frontend.
+
+## Features
+
+- **Paste CRUD** — Create, read, list, and delete pastes with unique share keys
+- **Syntax Highlighting** — 22 languages via highlight.js with a dark theme
+- **Expiration** — Auto-expire pastes after 10min, 1hr, 1day, 1week, or never
+- **Share Keys** — 8-character alphanumeric keys for easy sharing (`/view/abc123xy`)
+- **Search & Filter** — Full-text search, language filtering, paginated results
+- **Rate Limiting** — Redis-backed per-IP sliding window (per-minute and per-hour)
+- **Telegram Bot** — Create, view, list, and delete pastes from Telegram
+- **Prometheus Metrics** — Request rate, latency histograms, error rate, paste counts
+- **Grafana Dashboard** — Pre-built dashboard with QPS, latency percentiles, and more
+- **Kubernetes Ready** — Full K8s manifests with health probes and resource limits
+- **CI/CD** — GitHub Actions pipeline with test, build, and Docker Hub push
 
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                        Host / Cluster                       │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐     │
-│  │  Nginx   │──│  FastAPI │  │Prometheus│  │ Grafana  │     │
-│  │ (proxy)  │  │  Backend │  │ (scrape) │  │(dashboard│     │
-│  └──────────┘  └────┬─────┘  └──────────┘  └──────────┘     │
-│                     │                                       │
-│  ┌──────────────────────────────────────────────────────┐   │
-│  │                    Data Layer                        │   │
-│  │  ┌──────────────┐  ┌──────────────┐  ┌───────────┐   │   │
-│  │  │ PostgreSQL   │  │    Redis     │  │ Telegram  │   │   │
-│  │  │  (Primary)   │  │   (Cache)    │  │   Bot     │   │   │
-│  │  └──────────────┘  └──────────────┘  └───────────┘   │   │
-│  └──────────────────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────────────┘
+                    ┌─────────────┐
+                    │    Nginx    │
+                    │  (reverse   │
+                    │   proxy)    │
+                    └──────┬──────┘
+                           │
+              ┌────────────┼────────────┐
+              │            │            │
+       ┌──────▼──────┐ ┌──▼───┐ ┌──────▼──────┐
+       │   FastAPI   │ │Static│ │  /view/{key} │
+       │   Backend   │ │Files │ │  HTML Page   │
+       └──────┬──────┘ └──────┘ └─────────────┘
+              │
+    ┌─────────┼─────────┐
+    │         │         │
+┌───▼───┐ ┌──▼──┐ ┌────▼────┐
+│Postgres│ │Redis│ │Telegram │
+│  (DB)  │ │(Cache│ │  Bot    │
+└────────┘ └─────┘ └─────────┘
 ```
-
-## Features
-
-- **Paste Management**: Create, read, delete pastes with share keys
-- **Syntax Highlighting**: 22+ languages via highlight.js
-- **Expiration**: 10min, 1hr, 1day, 1week, never
-- **View Counts**: Tracked per share key access
-- **Rate Limiting**: Redis-based per-IP rate limiting
-- **Telegram Bot**: Create, view, delete pastes + monitoring via Telegram
-- **Prometheus Metrics**: Request rate, latency, error rate, paste counts
-- **Grafana Dashboard**: Pre-built dashboard with all metrics
-- **Kubernetes Ready**: Full K8s manifests included
 
 ## Quick Start
 
+### Docker Compose (recommended)
+
 ```bash
+# Clone and configure
+git clone https://github.com/mmallaki/pastebin-service.git
+cd pastebin-service
+cp backend/.env.example backend/.env
+# Edit backend/.env with your settings
+
 # Start all services
 docker compose up -d
 
-# Access
-# Frontend: http://localhost:8000/static/index.html
-# API Docs: http://localhost:8000/docs
-# Grafana:  http://localhost:3000 (admin/admin)
-# Prometheus: http://localhost:9090
+# Verify
+curl http://localhost:8000/health
+```
+
+### Service URLs
+
+| Service | URL |
+|---------|-----|
+| Frontend | `http://localhost:8000/static/index.html` |
+| API Docs (Swagger) | `http://localhost:8000/docs` |
+| API Docs (ReDoc) | `http://localhost:8000/redoc` |
+| Health Check | `http://localhost:8000/health` |
+| Prometheus | `http://localhost:9090` |
+| Grafana | `http://localhost:3000` (admin/admin) |
+
+### Local Development (without Docker)
+
+```bash
+# Backend
+cd backend
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt -r requirements-dev.txt
+
+# Start PostgreSQL and Redis locally, then:
+uvicorn app.main:app --reload --port 8000
+
+# Run tests
+python -m pytest tests/ -v
+```
+
+## API Reference
+
+### Paste Endpoints
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/v1/pastes` | Create a new paste |
+| `GET` | `/api/v1/pastes/{id}` | Get a paste by UUID |
+| `GET` | `/api/v1/view/{share_key}` | Get a paste by share key (increments views) |
+| `GET` | `/api/v1/pastes` | List pastes with filters |
+| `DELETE` | `/api/v1/pastes/{id}` | Delete a paste |
+| `GET` | `/api/v1/stats` | Aggregate statistics |
+| `GET` | `/api/v1/languages` | Supported language list |
+
+### Create a Paste
+
+```bash
+curl -X POST http://localhost:8000/api/v1/pastes \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "Hello World",
+    "content": "print(\"hello world\")",
+    "language": "python",
+    "expiration": "1day"
+  }'
+```
+
+Response:
+```json
+{
+  "id": "2d853781-1234-5678-abcd-ef0123456789",
+  "share_key": "a1b2c3d4",
+  "title": "Hello World",
+  "content": "print(\"hello world\")",
+  "language": "python",
+  "expiration": "1day",
+  "views": 0,
+  "created_at": "2026-07-06T12:00:00Z",
+  "updated_at": "2026-07-06T12:00:00Z",
+  "expires_at": "2026-07-07T12:00:00Z"
+}
+```
+
+### List with Filters
+
+```bash
+# List recent Python pastes
+curl "http://localhost:8000/api/v1/pastes?language=python&per_page=10"
+
+# Search pastes
+curl "http://localhost:8000/api/v1/pastes?search=hello"
+```
+
+### Share a Paste
+
+Share the link: `http://localhost:8000/view/a1b2c3d4`
+
+This serves a standalone HTML page with syntax highlighting, copy buttons, and a clean UI.
+
+### Rate Limit Headers
+
+All API responses include rate limit headers:
+
+```
+X-RateLimit-Limit: 60
+X-RateLimit-Remaining: 59
+X-RateLimit-HourLimit: 1000
+X-RateLimit-HourRemaining: 999
 ```
 
 ## Telegram Bot Setup
 
 ### 1. Create a Bot
+
 1. Open Telegram, search for **@BotFather**
 2. Send `/newbot`
 3. Choose a display name and username (must end in `bot`)
 4. Copy the bot token
 
 ### 2. Get Your Chat ID
+
 1. Open your bot, send any message
 2. Open in browser: `https://api.telegram.org/botYOUR_TOKEN/getUpdates`
 3. Find `"chat":{"id":123456789}` — that's your chat ID
 
 ### 3. Configure
+
 Edit `backend/.env`:
-```
+
+```env
 TELEGRAM_BOT_TOKEN=your_token_here
 TELEGRAM_CHAT_ID=your_chat_id_here
+
 # If Telegram is blocked in your country:
 HTTPS_PROXY=socks5://127.0.0.1:2080
 ```
 
 ### 4. Run the Bot
+
 ```bash
+# Option A: Standalone (recommended for local testing)
 cd pastebin-service
 python3 -m venv backend/venv
 source backend/venv/bin/activate
-pip install "python-telegram-bot[socks]" httpx
+pip install -r backend/requirements.txt
 python3 backend/run_bot.py
+
+# Option B: Inside Docker (set TELEGRAM_BOT_TOKEN in .env)
+docker compose up -d
 ```
 
 ### Bot Commands
+
 | Command | Description |
 |---------|-------------|
-| `/start` | Welcome message |
-| `/status` | Service health |
-| `/stats` | Paste statistics |
-| `/requests` | Live metrics from Prometheus |
-| `/create <text>` | Create a paste |
-| `/view <key>` | View a paste |
-| `/list` | List recent pastes |
+| `/start` | Welcome message with command list |
+| `/help` | Show available commands |
+| `/status` | Service health check (backend, Postgres, Redis) |
+| `/stats` | Paste statistics (total, active, today) |
+| `/requests` | Live metrics from Prometheus (QPS, error rate, p95 latency) |
+| `/create <text>` | Create a new paste |
+| `/view <key>` | View a paste by share key |
+| `/list` | List 10 most recent pastes |
 | `/delete <key>` | Delete a paste |
-| `/languages` | Supported languages |
+| `/languages` | List supported languages |
 
 ## Monitoring
 
 ### Prometheus
-- URL: `http://localhost:9090`
-- Scrapes backend every 15s
-- Metrics: request rate, latency histograms, paste count gauges
 
-### Grafana
-- URL: `http://localhost:3000` (admin/admin)
-- Pre-provisioned dashboard: "Pastebin Overview"
-- Panels: QPS, error rate, p50/p95/p99 latency, paste counts, top endpoints
+- **URL**: `http://localhost:9090`
+- Scrapes the backend every 15 seconds
+- Custom metrics exported:
 
-### Custom Metrics
 | Metric | Type | Description |
 |--------|------|-------------|
+| `http_requests_total` | counter | Requests by method, normalized endpoint, and status |
+| `http_request_duration_seconds` | histogram | Response latency distribution |
 | `pastebin_total_pastes` | gauge | Total pastes in database |
 | `pastebin_active_pastes` | gauge | Non-expired pastes |
 | `pastebin_pastes_today` | gauge | Pastes created today |
-| `http_requests_total` | counter | Requests by method/endpoint/status |
-| `http_request_duration_seconds` | histogram | Response latency |
 
-## API Endpoints
+### Grafana
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/v1/pastes` | Create a paste |
-| GET | `/api/v1/pastes/{id}` | Get a paste by ID |
-| GET | `/api/v1/pastes` | List pastes (search, language filter, pagination) |
-| GET | `/api/v1/view/{share_key}` | Get paste by share key |
-| DELETE | `/api/v1/pastes/{id}` | Delete a paste |
-| GET | `/api/v1/stats` | Paste statistics |
-| GET | `/api/v1/languages` | Supported languages |
-| GET | `/health` | Health check |
-| GET | `/metrics` | Prometheus metrics |
-| GET | `/view/{share_key}` | Shareable landing page |
+- **URL**: `http://localhost:3000` (admin/admin)
+- Pre-provisioned dashboard: **Pastebin Overview**
+- Panels: QPS, error rate, p50/p95/p99 latency, paste counts, top endpoints
 
 ## Configuration
 
-All configuration via environment variables or `backend/.env`:
+All settings are configured via environment variables or `backend/.env`:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `POSTGRES_SERVER` | localhost | PostgreSQL host |
-| `POSTGRES_USER` | pastebin | PostgreSQL user |
-| `POSTGRES_PASSWORD` | (empty) | PostgreSQL password |
-| `POSTGRES_DB` | pastebin | PostgreSQL database |
-| `REDIS_HOST` | localhost | Redis host |
-| `CORS_ORIGINS` | [] (empty) | Allowed CORS origins |
-| `RATE_LIMIT_PER_MINUTE` | 60 | Per-IP minute limit |
-| `RATE_LIMIT_PER_HOUR` | 1000 | Per-IP hour limit |
-| `TELEGRAM_BOT_TOKEN` | (empty) | Telegram bot token |
-| `TELEGRAM_CHAT_ID` | (empty) | Telegram chat ID |
-| `HTTPS_PROXY` | (empty) | SOCKS5 proxy for Telegram |
+| `POSTGRES_SERVER` | `localhost` | PostgreSQL host |
+| `POSTGRES_USER` | `pastebin` | PostgreSQL user |
+| `POSTGRES_PASSWORD` | *(empty)* | PostgreSQL password |
+| `POSTGRES_DB` | `pastebin` | PostgreSQL database name |
+| `POSTGRES_PORT` | `5432` | PostgreSQL port |
+| `REDIS_HOST` | `localhost` | Redis host |
+| `REDIS_PORT` | `6379` | Redis port |
+| `REDIS_DB` | `0` | Redis database number |
+| `CORS_ORIGINS` | `[]` | Allowed CORS origins |
+| `RATE_LIMIT_PER_MINUTE` | `60` | Per-IP requests per minute |
+| `RATE_LIMIT_PER_HOUR` | `1000` | Per-IP requests per hour |
+| `PROMETHEUS_ENABLED` | `true` | Enable Prometheus metrics |
+| `BACKEND_URL` | `http://localhost:8000` | Backend URL (for bot/monitoring) |
+| `PROMETHEUS_URL` | `http://localhost:9090` | Prometheus URL (for bot queries) |
+| `TELEGRAM_BOT_TOKEN` | *(empty)* | Telegram bot token from @BotFather |
+| `TELEGRAM_CHAT_ID` | *(empty)* | Telegram chat ID |
+| `HTTPS_PROXY` | *(empty)* | SOCKS5 proxy for Telegram API |
 
 ## Kubernetes Deployment
 
 ```bash
+# Deploy all resources
 ./k8s/deploy.sh
+
+# Or manually:
+kubectl apply -f k8s/namespace.yaml
+kubectl apply -f k8s/config.yaml
+kubectl apply -f k8s/postgres.yaml
+kubectl apply -f k8s/redis.yaml
+kubectl apply -f k8s/backend.yaml
+kubectl apply -f k8s/nginx.yaml
+kubectl apply -f k8s/ingress.yaml
 ```
 
-Requires:
-- `kubectl` configured
+**Requirements:**
+- `kubectl` configured with cluster access
 - Docker Hub credentials in `~/.docker/config.json`
-- `.env` file with secrets
+- `.env` file with secrets (for ConfigMap/Secret creation)
+
+**Included manifests:**
+- Namespace, ConfigMap, Secrets
+- Deployments with health probes and resource limits
+- Services for internal networking
+- Ingress for external access
 
 ## Project Structure
 
@@ -162,30 +292,71 @@ Requires:
 pastebin-service/
 ├── backend/
 │   ├── app/
-│   │   ├── api/v1/routes.py    # API endpoints
-│   │   ├── bot/                # Telegram bot
-│   │   │   ├── handlers.py     # Command handlers
-│   │   │   ├── monitoring.py   # Prometheus queries
-│   │   │   └── templates.py    # Message formatting
-│   │   ├── core/               # Settings, database
-│   │   ├── middleware/          # Rate limit, metrics
-│   │   ├── models/             # SQLAlchemy models
-│   │   ├── schemas/            # Pydantic schemas
-│   │   ├── services/           # Business logic
-│   │   └── main.py             # FastAPI app
-│   ├── tests/                  # pytest tests
-│   ├── requirements.txt        # Pinned dependencies
-│   ├── requirements-dev.txt    # Test dependencies
-│   └── run_bot.py              # Standalone bot runner
-├── frontend/                   # Vanilla JS SPA
+│   │   ├── api/v1/
+│   │   │   └── routes.py         # 7 REST API endpoints
+│   │   ├── bot/
+│   │   │   ├── handlers.py       # 10 Telegram command handlers
+│   │   │   ├── monitoring.py     # Prometheus query helpers
+│   │   │   └── templates.py      # Message formatting
+│   │   ├── core/
+│   │   │   ├── __init__.py       # Settings (pydantic-settings)
+│   │   │   └── database.py       # SQLAlchemy engine, Redis client
+│   │   ├── middleware/
+│   │   │   ├── metrics.py        # Prometheus request tracking
+│   │   │   └── rate_limit.py     # Per-IP sliding window limiter
+│   │   ├── models/
+│   │   │   └── __init__.py       # Paste model with share keys
+│   │   ├── schemas/
+│   │   │   └── __init__.py       # Pydantic request/response models
+│   │   ├── services/
+│   │   │   └── __init__.py       # Business logic, caching, cleanup
+│   │   ├── constants.py          # Shared constants
+│   │   └── main.py               # FastAPI app, lifespan, middleware
+│   ├── templates/
+│   │   └── share_view.html       # Share page HTML template
+│   ├── tests/
+│   │   ├── conftest.py           # Shared test fixtures
+│   │   └── test_api.py           # 17 integration tests
+│   ├── requirements.txt          # Pinned production dependencies
+│   ├── requirements-dev.txt      # Test dependencies
+│   ├── pytest.ini                # pytest configuration
+│   └── run_bot.py                # Standalone bot runner
+├── frontend/
+│   ├── index.html                # SPA entry point
+│   ├── app.js                    # Client-side routing & API calls
+│   └── style.css                 # Matrix-themed dark UI
 ├── monitoring/
-│   ├── prometheus/             # Prometheus config
-│   └── grafana/                # Grafana provisioning + dashboard
-├── k8s/                        # Kubernetes manifests
-├── docker-compose.yml          # Docker Compose setup
-├── Dockerfile                  # Backend image
-└── .github/workflows/ci.yml    # CI/CD pipeline
+│   ├── prometheus/
+│   │   └── prometheus.yml        # Scrape configuration
+│   └── grafana/
+│       ├── dashboards/
+│       │   └── pastebin-overview.json
+│       └── provisioning/
+│           ├── dashboards/
+│           └── datasources/
+├── k8s/                          # Kubernetes manifests
+├── nginx/
+│   ├── Dockerfile
+│   └── nginx.conf                # Reverse proxy config
+├── docker-compose.yml            # Local orchestration
+├── Dockerfile                    # Backend image (python:3.12-slim)
+└── .github/workflows/ci.yml      # CI/CD pipeline
 ```
+
+## Tech Stack
+
+| Component | Technology |
+|-----------|------------|
+| Backend | FastAPI + SQLAlchemy (async) + Pydantic v2 |
+| Database | PostgreSQL 16 (Alpine) |
+| Cache | Redis 7 (Alpine) |
+| Frontend | Vanilla JS SPA, highlight.js |
+| Bot | python-telegram-bot with SOCKS5 proxy |
+| Monitoring | Prometheus + Grafana |
+| Proxy | Nginx reverse proxy |
+| Deployment | Docker Compose / Kubernetes |
+| CI/CD | GitHub Actions |
+| Tests | pytest + pytest-asyncio + httpx |
 
 ## License
 

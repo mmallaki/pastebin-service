@@ -1,14 +1,28 @@
 """Prometheus metrics middleware — tracks request count and latency."""
 
+import re
 import time
 import logging
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
+from starlette.responses import Response
 
 from app.core import settings
 
 logger = logging.getLogger(__name__)
+
+# UUIDs and share keys in path segments → normalized placeholders
+_PATH_PARAM_RE = re.compile(
+    r'/(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-z]{8})(/|$)',
+    re.IGNORECASE,
+)
+
+
+def _normalize_path(path: str) -> str:
+    """Replace dynamic path segments with placeholders to prevent label cardinality explosion."""
+    return _PATH_PARAM_RE.sub(r'/{id}\1', path)
+
 
 if settings.PROMETHEUS_ENABLED:
     from prometheus_client import Counter, Histogram
@@ -29,7 +43,7 @@ if settings.PROMETHEUS_ENABLED:
 class MetricsMiddleware(BaseHTTPMiddleware):
     """Collects request count and latency for Prometheus monitoring."""
 
-    async def dispatch(self, request: Request, call_next):
+    async def dispatch(self, request: Request, call_next) -> Response:
         start_time = time.monotonic()
         try:
             response = await call_next(request)
@@ -39,15 +53,16 @@ class MetricsMiddleware(BaseHTTPMiddleware):
         duration = time.monotonic() - start_time
 
         if settings.PROMETHEUS_ENABLED:
+            endpoint = _normalize_path(request.url.path)
             REQUEST_COUNT.labels(
                 method=request.method,
-                endpoint=request.url.path,
+                endpoint=endpoint,
                 status_code=response.status_code
             ).inc()
 
             REQUEST_LATENCY.labels(
                 method=request.method,
-                endpoint=request.url.path
+                endpoint=endpoint
             ).observe(duration)
 
         return response

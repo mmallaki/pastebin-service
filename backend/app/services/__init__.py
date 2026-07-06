@@ -1,6 +1,6 @@
 """Paste business logic — CRUD, view counting, expiration, and cleanup."""
 
-from typing import Optional
+import logging
 from sqlalchemy import select, func, or_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from datetime import datetime, timedelta, timezone
@@ -9,6 +9,8 @@ from prometheus_client import Gauge
 from app.models import Paste
 from app.schemas import PasteCreate
 from app.core.database import redis_client
+
+logger = logging.getLogger(__name__)
 
 pastebin_total_pastes = Gauge("pastebin_total_pastes", "Total number of pastes")
 pastebin_active_pastes = Gauge("pastebin_active_pastes", "Number of active (non-expired) pastes")
@@ -30,7 +32,7 @@ class PasteService:
         self.db = db
 
     @staticmethod
-    def _is_expired(paste) -> bool:
+    def _is_expired(paste: Paste) -> bool:
         """Check if a paste has passed its expiration time."""
         if paste.expires_at is None:
             return False
@@ -82,8 +84,8 @@ class PasteService:
                 pipe.delete(f"paste:{paste_id}")
                 pipe.delete(f"share:{paste.share_key}")
                 await pipe.execute()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.warning("Failed to clear Redis cache for paste %s: %s", paste_id, e)
             return True
 
         return False
@@ -112,8 +114,8 @@ class PasteService:
         self,
         page: int = 1,
         per_page: int = 20,
-        language: Optional[str] = None,
-        search: Optional[str] = None,
+        language: str | None = None,
+        search: str | None = None,
     ) -> tuple[list[Paste], int]:
         """List non-expired pastes with optional language/search filters and pagination."""
         query = select(Paste).where(
@@ -179,11 +181,13 @@ class PasteService:
         }
 
 
-async def cleanup_expired_pastes():
+async def cleanup_expired_pastes(db: AsyncSession | None = None) -> int:
     """Delete all pastes past their expires_at. Runs every 60s from the background task."""
-    from app.core.database import AsyncSessionLocal
-    async with AsyncSessionLocal() as db:
+    if db is not None:
         return await _cleanup(db)
+    from app.core.database import AsyncSessionLocal
+    async with AsyncSessionLocal() as session:
+        return await _cleanup(session)
 
 
 async def _cleanup(db: AsyncSession):
@@ -204,8 +208,8 @@ async def _cleanup(db: AsyncSession):
         for paste_id in expired_ids:
             pipe.delete(f"paste:{paste_id}")
         await pipe.execute()
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("Failed to clear Redis cache for %d expired pastes: %s", len(expired_ids), e)
 
     await db.execute(
         Paste.__table__.delete().where(Paste.id.in_(expired_ids))
