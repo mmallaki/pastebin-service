@@ -79,6 +79,26 @@ curl http://127.0.0.1/health/ready    # deep check: PostgreSQL + Redis
 | Prometheus | `http://127.0.0.1:9090` |
 | Grafana | `http://127.0.0.1:3000` (admin / `GRAFANA_ADMIN_PASSWORD`, default `admin`) |
 
+### Containers & Images
+
+Containers get fixed, predictable names (prefix `pastebin-`), and locally
+built images are tagged with their Docker Hub names:
+
+| Container | Image | Role |
+|-----------|-------|------|
+| `pastebin-nginx` | `mmallaki13/pastebin-nginx` | reverse proxy + static frontend |
+| `pastebin-backend` | `mmallaki13/pastebin-backend` | FastAPI app |
+| `pastebin-postgres` | `postgres:16-alpine` | database |
+| `pastebin-redis` | `redis:7-alpine` | cache / rate limiting |
+| `pastebin-prometheus` | `prom/prometheus:v2.53.0` | metrics (loopback only) |
+| `pastebin-grafana` | `grafana/grafana:11.1.0` | dashboards |
+
+```bash
+docker logs -f pastebin-backend                       # follow app logs
+docker exec -it pastebin-postgres psql -U pastebin    # DB shell
+docker compose push                                   # publish the images
+```
+
 ### Local Development (without Docker)
 
 ```bash

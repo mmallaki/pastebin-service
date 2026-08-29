@@ -1,19 +1,25 @@
+name: pastebin
+
 services:
   nginx:
     build:
       context: .
       dockerfile: nginx/Dockerfile
+    image: mmallaki13/pastebin-nginx:latest
+    container_name: pastebin-nginx
     ports:
       - "80:80"
     depends_on:
-      pastebin-backend:
+      backend:
         condition: service_healthy
     restart: unless-stopped
 
-  pastebin-backend:
+  backend:
     build:
       context: .
       dockerfile: Dockerfile
+    image: mmallaki13/pastebin-backend:latest
+    container_name: pastebin-backend
     env_file:
       - ./backend/.env
     environment:
@@ -22,10 +28,16 @@ services:
       REDIS_HOST: redis
       BACKEND_URL: http://pastebin-backend:8000
       PROMETHEUS_URL: http://prometheus:9090
-    # Loopback-only so the standalone Telegram bot (run_bot.py) can reach the
-    # API from the host without exposing the backend publicly.
     ports:
+      # Loopback-only so the standalone Telegram bot (run_bot.py) can reach the
+      # API from the host without exposing the backend publicly.
       - "127.0.0.1:8000:8000"
+    # nginx.conf and prometheus.yml reach this service as `pastebin-backend`
+    # (the same DNS name as the k8s Service) via this network alias.
+    networks:
+      default:
+        aliases:
+          - pastebin-backend
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)\""]
       interval: 10s
@@ -41,6 +53,7 @@ services:
 
   postgres:
     image: postgres:16-alpine
+    container_name: pastebin-postgres
     env_file:
       - ./backend/.env
     volumes:
@@ -54,6 +67,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    container_name: pastebin-redis
     volumes:
       - redis_data:/data
     healthcheck:
@@ -65,6 +79,7 @@ services:
 
   prometheus:
     image: prom/prometheus:v2.53.0
+    container_name: pastebin-prometheus
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
@@ -72,11 +87,12 @@ services:
       # Loopback-only: metrics are internal, never expose them publicly.
       - "127.0.0.1:9090:9090"
     depends_on:
-      - pastebin-backend
+      - backend
     restart: unless-stopped
 
   grafana:
     image: grafana/grafana:11.1.0
+    container_name: pastebin-grafana
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
