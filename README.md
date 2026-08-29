@@ -319,6 +319,24 @@ kubectl apply -f k8s/ingress.yaml
 - Services for internal networking
 - Ingress for external access
 
+## Docker Images & Releases
+
+CI publishes images to Docker Hub on every push to `master` and on `v*` tags:
+
+| Tag | Published when | Use |
+|-----|----------------|-----|
+| `latest` | every `master` push | current stable — used by `k8s/deploy.sh` |
+| `sha-<short>` | every `master` push | exact commit — pin this to roll back |
+| `1.2.3` | when you push git tag `v1.2.3` | immutable release |
+
+Cut a release:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+# -> publishes :1.0.0 and :sha-<short> to Docker Hub
+```
+
 ## Project Structure
 
 ```
