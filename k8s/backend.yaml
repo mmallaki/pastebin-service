@@ -49,7 +49,9 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: pastebin-backend
+  # Must match the upstream host in nginx/nginx.conf (`server backend:8000`),
+  # which is shared between the compose stack and this cluster.
+  name: backend
   namespace: pastebin
 spec:
   selector:

@@ -26,18 +26,12 @@ services:
       # Service DNS names inside the compose network (bridge mode).
       POSTGRES_SERVER: postgres
       REDIS_HOST: redis
-      BACKEND_URL: http://pastebin-backend:8000
+      BACKEND_URL: http://backend:8000
       PROMETHEUS_URL: http://prometheus:9090
     ports:
       # Loopback-only so the standalone Telegram bot (run_bot.py) can reach the
       # API from the host without exposing the backend publicly.
       - "127.0.0.1:8000:8000"
-    # nginx.conf and prometheus.yml reach this service as `pastebin-backend`
-    # (the same DNS name as the k8s Service) via this network alias.
-    networks:
-      default:
-        aliases:
-          - pastebin-backend
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)\""]
       interval: 10s

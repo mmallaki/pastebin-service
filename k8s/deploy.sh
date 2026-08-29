@@ -54,4 +54,4 @@ echo ""
 echo "=== Deployment complete ==="
 kubectl -n "$NAMESPACE" get pods
 echo ""
-echo "Port-forward: kubectl -n $NAMESPACE port-forward svc/pastebin-backend 8000:8000"
+echo "Port-forward: kubectl -n $NAMESPACE port-forward svc/backend 8000:8000"
