@@ -292,6 +292,28 @@ All settings are configured via environment variables or `backend/.env`:
 | `TELEGRAM_CHAT_ID` | *(empty)* | Telegram chat ID |
 | `HTTPS_PROXY` | *(empty)* | SOCKS5 proxy for Telegram API |
 
+## Database Migrations (Alembic)
+
+Schema changes are managed with Alembic. On startup the backend runs
+`alembic upgrade head` automatically (serialized across replicas with a
+Postgres advisory lock), so every deploy converges to the current schema —
+including databases created by earlier versions.
+
+Creating a new migration after changing the models:
+
+```bash
+cd backend
+alembic revision --autogenerate -m "add author column"
+alembic upgrade head          # apply locally
+alembic downgrade -1          # step back if needed
+```
+
+- Migrations target **PostgreSQL** (the production database).
+- `alembic.ini` lives in `backend/`; the database URL comes from the same
+  `POSTGRES_*` / `DATABASE_URL` settings as the app.
+- The baseline revision (`0001`) is idempotent: it creates the table on fresh
+  databases and upgrades legacy `create_all`-era tables in place.
+
 ## Kubernetes Deployment
 
 ```bash
@@ -368,6 +390,9 @@ pastebin-service/
 │   ├── tests/
 │   │   ├── conftest.py           # Shared test fixtures
 │   │   └── test_api.py           # 17 integration tests
+│   ├── alembic.ini                # Alembic configuration
+│   ├── alembic/
+│   │   └── versions/              # DB schema migrations
 │   ├── requirements.txt          # Pinned production dependencies
 │   ├── requirements-dev.txt      # Test dependencies
 │   ├── pytest.ini                # pytest configuration

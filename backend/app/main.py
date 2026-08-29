@@ -10,13 +10,15 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager
+from alembic import command
+from alembic.config import Config
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import JSONResponse, Response, HTMLResponse
 
 from app.core import settings
-from app.core.database import engine, Base, get_db
+from app.core.database import engine, get_db
 from app.api.v1.routes import router as api_router
 from app.middleware.rate_limit import RateLimitMiddleware
 from app.middleware.metrics import MetricsMiddleware
@@ -96,31 +98,44 @@ async def _bot_retry_loop() -> None:
         await asyncio.sleep(30)
 
 
-async def _ensure_schema_upgrades() -> None:
-    """Lightweight startup migration for databases created before delete tokens.
+_MIGRATION_LOCK_KEY = 727411  # arbitrary constant for the Postgres advisory lock
 
-    create_all only creates missing tables, never new columns, so instances
-    with an existing pastes table need this explicit ALTER.
+
+def _upgrade_database_sync() -> None:
+    """Run `alembic upgrade head` synchronously.
+
+    Executed in a worker thread: the async alembic env.py calls asyncio.run(),
+    which must not observe an already-running event loop.
     """
-    from sqlalchemy import text as sa_text
+    ini_path = Path(__file__).resolve().parent.parent / "alembic.ini"
+    command.upgrade(Config(str(ini_path)), "head")
 
-    try:
-        async with engine.begin() as conn:
-            await conn.execute(sa_text(
-                "ALTER TABLE pastes ADD COLUMN IF NOT EXISTS delete_token VARCHAR(64)"
-            ))
-    except Exception as e:
-        # SQLite (used in tests) does not support IF NOT EXISTS on ADD COLUMN;
-        # fresh test databases already have the column via create_all.
-        logger.debug("Schema upgrade skipped: %s", e)
+
+async def _run_migrations() -> None:
+    """Apply pending database migrations.
+
+    Serialized across replicas with a Postgres advisory lock — alembic itself
+    has no cross-process locking, and k8s runs 2 replicas.
+    """
+    if engine.url.get_backend_name() == "sqlite":
+        await asyncio.to_thread(_upgrade_database_sync)
+        return
+    async with engine.connect() as conn:
+        await conn.execute(
+            text("SELECT pg_advisory_lock(:key)"), {"key": _MIGRATION_LOCK_KEY}
+        )
+        try:
+            await asyncio.to_thread(_upgrade_database_sync)
+        finally:
+            await conn.execute(
+                text("SELECT pg_advisory_unlock(:key)"), {"key": _MIGRATION_LOCK_KEY}
+            )
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Startup: create DB tables, start bot. Shutdown: cancel tasks, stop bot, dispose engine."""
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    await _ensure_schema_upgrades()
+    """Startup: apply DB migrations, start bot. Shutdown: cancel tasks, stop bot, dispose engine."""
+    await _run_migrations()
     cleanup_task = asyncio.create_task(_cleanup_loop())
     bot_task = asyncio.create_task(_bot_retry_loop())
     yield
