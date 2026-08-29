@@ -159,3 +159,26 @@ async def test_cleanup_removes_expired_pastes(db_session):
 
     r = await db_session.execute(select(Paste).where(Paste.id == live_id))
     assert r.scalar_one_or_none() is not None
+
+
+async def test_health_ready(client):
+    r = await client.get("/health/ready")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["status"] == "ready"
+    assert data["database"] is True
+    assert data["redis"] is True
+
+
+async def test_view_share_page(client):
+    r = await client.post("/api/v1/pastes", json={"content": "page test", "language": "text"})
+    share_key = r.json()["share_key"]
+
+    r = await client.get(f"/view/{share_key}")
+    assert r.status_code == 200
+    assert share_key in r.text
+
+
+async def test_view_share_invalid_key(client):
+    r = await client.get("/view/short")
+    assert r.status_code == 404

@@ -21,23 +21,18 @@ async def query_prometheus(expr: str) -> dict | None:
 
 
 async def get_service_health() -> dict:
-    """Check if the backend and its dependencies are up."""
+    """Check backend deep health (PostgreSQL/Redis via /health/ready)."""
     result = {"backend": False, "postgres": False, "redis": False}
     async with httpx.AsyncClient() as client:
         try:
-            resp = await client.get(f"{settings.BACKEND_URL}/health", timeout=5)
-            result["backend"] = resp.status_code == 200
+            resp = await client.get(f"{settings.BACKEND_URL}/health/ready", timeout=5)
+            if resp.status_code == 200:
+                data = resp.json()
+                result["backend"] = True
+                result["postgres"] = bool(data.get("database"))
+                result["redis"] = bool(data.get("redis"))
         except Exception as e:
             logger.warning("Failed to reach backend at %s: %s", settings.BACKEND_URL, e)
-    data = await query_prometheus('up')
-    if data and data.get("result"):
-        for item in data["result"]:
-            job = item["metric"].get("job", "")
-            value = item["value"][1] if item.get("value") else "0"
-            if job == "pastebin-backend":
-                result["backend"] = value == "1"
-            elif job == "prometheus":
-                result["prometheus"] = value == "1"
     return result
 
 

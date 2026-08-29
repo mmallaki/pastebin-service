@@ -31,7 +31,6 @@ kubectl -n "$NAMESPACE" create secret generic pastebin-secrets \
     --from-literal=POSTGRES_USER="$(get_env POSTGRES_USER)" \
     --from-literal=POSTGRES_PASSWORD="$(get_env POSTGRES_PASSWORD)" \
     --from-literal=POSTGRES_DB="$(get_env POSTGRES_DB)" \
-    --from-literal=SECRET_KEY="$(get_env SECRET_KEY)" \
     --from-literal=POSTGRES_SERVER=pastebin-postgres \
     --from-literal=REDIS_HOST=pastebin-redis \
     --dry-run=client -o yaml | kubectl apply -f -
@@ -40,6 +39,7 @@ kubectl apply -f "$SCRIPT_DIR/config.yaml"
 kubectl apply -f "$SCRIPT_DIR/postgres.yaml"
 kubectl apply -f "$SCRIPT_DIR/redis.yaml"
 kubectl apply -f "$SCRIPT_DIR/backend.yaml"
+kubectl apply -f "$SCRIPT_DIR/nginx.yaml"
 kubectl apply -f "$SCRIPT_DIR/ingress.yaml"
 
 echo ""
@@ -47,6 +47,7 @@ echo "=== Waiting for deployments ==="
 kubectl -n "$NAMESPACE" rollout status deployment/pastebin-postgres --timeout=60s
 kubectl -n "$NAMESPACE" rollout status deployment/pastebin-redis --timeout=60s
 kubectl -n "$NAMESPACE" rollout status deployment/pastebin-backend --timeout=60s
+kubectl -n "$NAMESPACE" rollout status deployment/pastebin-nginx --timeout=60s
 
 echo ""
 echo "=== Deployment complete ==="

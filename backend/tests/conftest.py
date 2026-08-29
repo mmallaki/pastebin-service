@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sess
 from app.core import settings
 from app.core.database import Base, get_db
 from app.main import app
+import app.core.database as database_mod
 import app.middleware.rate_limit as rate_limit_mod
 import app.services as services_mod
 
@@ -53,8 +54,10 @@ async def client(db_session, test_redis):
     async def override_get_db():
         yield db_session
 
+    original_database = database_mod.redis_client
     original_rate_limit = rate_limit_mod.redis_client
     original_services = services_mod.redis_client
+    database_mod.redis_client = test_redis
     rate_limit_mod.redis_client = test_redis
     services_mod.redis_client = test_redis
 
@@ -63,5 +66,6 @@ async def client(db_session, test_redis):
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
     app.dependency_overrides.clear()
+    database_mod.redis_client = original_database
     rate_limit_mod.redis_client = original_rate_limit
     services_mod.redis_client = original_services

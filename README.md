@@ -57,19 +57,27 @@ cp backend/.env.example backend/.env
 docker compose up -d
 
 # Verify
-curl http://localhost:8000/health
+curl http://127.0.0.1/health          # via nginx
+curl http://127.0.0.1/health/ready    # deep check: PostgreSQL + Redis
 ```
+
+> Tip: use `127.0.0.1` instead of `localhost` — on some Windows/macOS setups
+> `localhost` resolves to `::1` first and connections to Docker-published
+> ports time out.
 
 ### Service URLs
 
 | Service | URL |
 |---------|-----|
-| Frontend | `http://localhost:8000/static/index.html` |
-| API Docs (Swagger) | `http://localhost:8000/docs` |
-| API Docs (ReDoc) | `http://localhost:8000/redoc` |
-| Health Check | `http://localhost:8000/health` |
-| Prometheus | `http://localhost:9090` |
-| Grafana | `http://localhost:3000` (admin/admin) |
+| Frontend | `http://127.0.0.1/` |
+| API | `http://127.0.0.1/api/v1/...` |
+| API Docs (Swagger) | `http://127.0.0.1/docs` |
+| API Docs (ReDoc) | `http://127.0.0.1/redoc` |
+| Health Check | `http://127.0.0.1/health` |
+| Readiness (DB + Redis) | `http://127.0.0.1/health/ready` |
+| Backend (loopback only, for run_bot.py) | `http://127.0.0.1:8000` |
+| Prometheus | `http://127.0.0.1:9090` |
+| Grafana | `http://127.0.0.1:3000` (admin / `GRAFANA_ADMIN_PASSWORD`, default `admin`) |
 
 ### Local Development (without Docker)
 

@@ -1,30 +1,23 @@
-__pycache__
-*.pyc
-*.pyo
-.venv/
-*.db
-.env
-.pytest_cache/
-tests/
-backend/.venv/
-backend/__pycache__/
-pastebin-service/
-redis-image/
-complex/
-netswitch/
-snap/
-.github/
-.mimocode/
-.local/
-.cache/
-.config/
-.kube/
-.nvm/
-.npm/
-.ssh/
-.aws/
-.azure/
-.docker/
+# VCS & CI
 .git/
-*.iso
-*.rar
+.github/
+
+# Python artifacts
+__pycache__
+**/__pycache__/
+*.py[cod]
+.venv/
+**/.venv/
+.pytest_cache/
+**/tests/
+*.db
+**/.env
+
+# Docs
+*.md
+
+# Not needed inside images (bind-mounted or cluster-only)
+k8s/
+monitoring/
+.vscode/
+.idea/

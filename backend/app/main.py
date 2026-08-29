@@ -3,17 +3,20 @@
 import asyncio
 import html
 import logging
+import re
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
-from starlette.responses import Response, HTMLResponse
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.responses import JSONResponse, Response, HTMLResponse
 
 from app.core import settings
-from app.core.database import engine, Base
+from app.core.database import engine, Base, get_db
 from app.api.v1.routes import router as api_router
 from app.middleware.rate_limit import RateLimitMiddleware
 from app.middleware.metrics import MetricsMiddleware
@@ -138,6 +141,38 @@ async def health_check() -> dict:
     return {"status": "healthy", "version": settings.VERSION}
 
 
+@app.get("/health/ready")
+async def readiness_check(db: AsyncSession = Depends(get_db)) -> JSONResponse:
+    """Deep readiness probe — verifies PostgreSQL and Redis connectivity.
+
+    /health stays a lightweight process-level check (K8s liveness);
+    /health/ready is for readiness probes and the Telegram bot /status.
+    """
+    details: dict = {"database": False, "redis": False}
+    try:
+        await db.execute(text("SELECT 1"))
+        details["database"] = True
+    except Exception as e:
+        logger.warning("Readiness: database check failed: %s", e)
+    try:
+        from app.core import database as dbmod
+
+        await dbmod.redis_client.ping()
+        details["redis"] = True
+    except Exception as e:
+        logger.warning("Readiness: redis check failed: %s", e)
+
+    ready = all(details.values())
+    return JSONResponse(
+        status_code=200 if ready else 503,
+        content={
+            "status": "ready" if ready else "degraded",
+            **details,
+            "version": settings.VERSION,
+        },
+    )
+
+
 @app.get("/metrics")
 async def metrics() -> Response:
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
@@ -151,6 +186,11 @@ async def root() -> dict:
 @app.get("/view/{share_key}")
 async def view_share(share_key: str) -> HTMLResponse:
     """Serve a standalone HTML page for sharing pastes via short URL."""
+    # Share keys are 8-char lowercase alphanumerics (see app.models.generate_share_key).
+    # Reject anything else before it reaches str.format() below — braces or quotes
+    # in the key would crash formatting (500) or inject into the template.
+    if not re.fullmatch(r"[a-z0-9]{8}", share_key):
+        raise HTTPException(status_code=404, detail="Invalid share key")
     escaped_key = html.escape(share_key)
     template_path = TEMPLATE_DIR / "share_view.html"
     template = template_path.read_text()

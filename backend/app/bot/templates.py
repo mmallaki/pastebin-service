@@ -3,7 +3,7 @@
 
 def format_status(health: dict) -> str:
     """Format service health status."""
-    icons = {"backend": "🟢", "prometheus": "🟢", "grafana": "🟢"}
+    icons = {"backend": "🟢", "postgres": "🟢", "redis": "🟢", "prometheus": "🟢", "grafana": "🟢"}
     lines = ["<b>Service Status</b>\n"]
     for service, ok in health.items():
         icon = icons.get(service, "⚪")
