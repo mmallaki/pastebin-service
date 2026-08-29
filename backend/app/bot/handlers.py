@@ -142,7 +142,10 @@ async def cmd_delete(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
             return
         paste_id = resp.json()["id"]
 
-        resp = await client.delete(f"{API_BASE}/pastes/{paste_id}")
+        resp = await client.delete(
+            f"{API_BASE}/pastes/{paste_id}",
+            headers={"X-Admin-Key": settings.ADMIN_API_KEY},
+        )
         if resp.status_code == 204:
             await update.message.reply_text(f"Paste <code>{share_key}</code> deleted.", parse_mode="HTML")
         else:

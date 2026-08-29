@@ -30,6 +30,7 @@ async def test_create_paste(client):
     assert data["language"] == "python"
     assert data["title"] == "test"
     assert data["id"]
+    assert len(data["delete_token"]) == 32
 
 
 async def test_get_paste(client):
@@ -69,9 +70,40 @@ async def test_list_pastes_filter_language(client):
 
 async def test_delete_paste(client):
     r = await client.post("/api/v1/pastes", json={"content": "del", "language": "text"})
+    data = r.json()
+
+    r = await client.delete(
+        f"/api/v1/pastes/{data['id']}",
+        headers={"X-Delete-Token": data["delete_token"]},
+    )
+    assert r.status_code == 204
+
+    r = await client.get(f"/api/v1/pastes/{data['id']}")
+    assert r.status_code == 404
+
+
+async def test_delete_paste_requires_token(client):
+    r = await client.post("/api/v1/pastes", json={"content": "locked", "language": "text"})
     paste_id = r.json()["id"]
 
     r = await client.delete(f"/api/v1/pastes/{paste_id}")
+    assert r.status_code == 403
+
+    r = await client.delete(
+        f"/api/v1/pastes/{paste_id}",
+        headers={"X-Delete-Token": "wrong-token"},
+    )
+    assert r.status_code == 403
+
+
+async def test_delete_paste_with_admin_key(client):
+    r = await client.post("/api/v1/pastes", json={"content": "admin del", "language": "text"})
+    paste_id = r.json()["id"]
+
+    r = await client.delete(
+        f"/api/v1/pastes/{paste_id}",
+        headers={"X-Admin-Key": "test-admin-key"},
+    )
     assert r.status_code == 204
 
     r = await client.get(f"/api/v1/pastes/{paste_id}")

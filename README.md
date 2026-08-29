@@ -105,7 +105,7 @@ python -m pytest tests/ -v
 | `GET` | `/api/v1/pastes/{id}` | Get a paste by UUID |
 | `GET` | `/api/v1/view/{share_key}` | Get a paste by share key (increments views) |
 | `GET` | `/api/v1/pastes` | List pastes with filters |
-| `DELETE` | `/api/v1/pastes/{id}` | Delete a paste |
+| `DELETE` | `/api/v1/pastes/{id}` | Delete a paste (requires `X-Delete-Token` or `X-Admin-Key`) |
 | `GET` | `/api/v1/stats` | Aggregate statistics |
 | `GET` | `/api/v1/languages` | Supported language list |
 
@@ -127,6 +127,7 @@ Response:
 {
   "id": "2d853781-1234-5678-abcd-ef0123456789",
   "share_key": "a1b2c3d4",
+  "delete_token": "9f2c4e7a1b8d3f6a5c0e2b4d8f1a3c5e",
   "title": "Hello World",
   "content": "print(\"hello world\")",
   "language": "python",
@@ -137,6 +138,9 @@ Response:
   "expires_at": "2026-07-07T12:00:00Z"
 }
 ```
+
+> The `delete_token` is only returned at creation time — store it if you want
+> to be able to delete the paste later.
 
 ### List with Filters
 
@@ -153,6 +157,26 @@ curl "http://localhost:8000/api/v1/pastes?search=hello"
 Share the link: `http://localhost:8000/view/a1b2c3d4`
 
 This serves a standalone HTML page with syntax highlighting, copy buttons, and a clean UI.
+
+### Delete a Paste
+
+Deleting is authorized with one of two headers:
+
+| Header | Scope | Source |
+|--------|-------|--------|
+| `X-Delete-Token` | That single paste | Returned in the create response (the web UI stores it and shows the Delete button only for pastes you created) |
+| `X-Admin-Key` | Any paste | `ADMIN_API_KEY` in `backend/.env` (used by the Telegram bot) |
+
+```bash
+curl -X DELETE http://localhost:8000/api/v1/pastes/2d853781-1234-5678-abcd-ef0123456789 \
+  -H "X-Delete-Token: 9f2c4e7a1b8d3f6a5c0e2b4d8f1a3c5e"
+
+# Or with the admin key (e.g. for the Telegram bot / admin scripts):
+curl -X DELETE http://localhost:8000/api/v1/pastes/2d853781-1234-5678-abcd-ef0123456789 \
+  -H "X-Admin-Key: $ADMIN_API_KEY"
+```
+
+Unauthorized deletes return `403`; unknown pastes return `404`.
 
 ### Rate Limit Headers
 
@@ -258,6 +282,7 @@ All settings are configured via environment variables or `backend/.env`:
 | `REDIS_PORT` | `6379` | Redis port |
 | `REDIS_DB` | `0` | Redis database number |
 | `CORS_ORIGINS` | `[]` | Allowed CORS origins |
+| `ADMIN_API_KEY` | *(empty)* | Admin key for `X-Admin-Key` deletion (Telegram bot); empty disables it |
 | `RATE_LIMIT_PER_MINUTE` | `60` | Per-IP requests per minute |
 | `RATE_LIMIT_PER_HOUR` | `1000` | Per-IP requests per hour |
 | `PROMETHEUS_ENABLED` | `true` | Enable Prometheus metrics |

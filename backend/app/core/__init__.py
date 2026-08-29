@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     # CORS
     CORS_ORIGINS: list[str] = []
 
+    # Delete authorization: requests with an X-Admin-Key header matching this
+    # value may delete any paste (used by the Telegram bot). Empty disables it.
+    ADMIN_API_KEY: str = ""
+
     # Rate Limiting
     RATE_LIMIT_PER_MINUTE: int = 60
     RATE_LIMIT_PER_HOUR: int = 1000

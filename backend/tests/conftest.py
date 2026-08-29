@@ -57,9 +57,11 @@ async def client(db_session, test_redis):
     original_database = database_mod.redis_client
     original_rate_limit = rate_limit_mod.redis_client
     original_services = services_mod.redis_client
+    original_admin_key = settings.ADMIN_API_KEY
     database_mod.redis_client = test_redis
     rate_limit_mod.redis_client = test_redis
     services_mod.redis_client = test_redis
+    settings.ADMIN_API_KEY = "test-admin-key"
 
     app.dependency_overrides[get_db] = override_get_db
     transport = ASGITransport(app=app)
@@ -69,3 +71,4 @@ async def client(db_session, test_redis):
     database_mod.redis_client = original_database
     rate_limit_mod.redis_client = original_rate_limit
     services_mod.redis_client = original_services
+    settings.ADMIN_API_KEY = original_admin_key

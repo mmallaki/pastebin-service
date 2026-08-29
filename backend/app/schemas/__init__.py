@@ -38,6 +38,11 @@ class PasteResponse(BaseModel):
     expires_at: datetime | None
 
 
+class PasteCreatedResponse(PasteResponse):
+    """Response for paste creation — includes the one-time delete token."""
+    delete_token: str
+
+
 class PasteListResponse(BaseModel):
     """Paginated list of pastes."""
     pastes: list[PasteResponse]

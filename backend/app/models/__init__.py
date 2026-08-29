@@ -15,11 +15,17 @@ def generate_share_key() -> str:
     return ''.join(secrets.choice(alphabet) for _ in range(8))
 
 
+def generate_delete_token() -> str:
+    """Generate a 32-char secret token that authorizes deleting one paste."""
+    return secrets.token_hex(16)
+
+
 class Paste(Base):
     __tablename__ = "pastes"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     share_key = Column(String(8), unique=True, index=True, default=generate_share_key)
+    delete_token = Column(String(64), nullable=False, default=generate_delete_token)
     title = Column(String(255), nullable=True)
     content = Column(Text, nullable=False)
     language = Column(String(50), default="text")
@@ -35,12 +41,15 @@ class Paste(Base):
         Index("idx_pastes_language", "language"),
     )
 
-    def to_dict(self) -> dict:
-        """Serialize paste to dictionary for API responses."""
+    def to_dict(self, include_delete_token: bool = False) -> dict:
+        """Serialize paste to dictionary for API responses.
+
+        The delete token is only exposed in the creation response.
+        """
         def _fmt(val):
             return val.isoformat() if hasattr(val, 'isoformat') else val
 
-        return {
+        data = {
             "id": self.id,
             "share_key": self.share_key,
             "title": self.title,
@@ -52,3 +61,6 @@ class Paste(Base):
             "updated_at": _fmt(self.updated_at),
             "expires_at": _fmt(self.expires_at),
         }
+        if include_delete_token:
+            data["delete_token"] = self.delete_token
+        return data

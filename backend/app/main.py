@@ -96,11 +96,31 @@ async def _bot_retry_loop() -> None:
         await asyncio.sleep(30)
 
 
+async def _ensure_schema_upgrades() -> None:
+    """Lightweight startup migration for databases created before delete tokens.
+
+    create_all only creates missing tables, never new columns, so instances
+    with an existing pastes table need this explicit ALTER.
+    """
+    from sqlalchemy import text as sa_text
+
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa_text(
+                "ALTER TABLE pastes ADD COLUMN IF NOT EXISTS delete_token VARCHAR(64)"
+            ))
+    except Exception as e:
+        # SQLite (used in tests) does not support IF NOT EXISTS on ADD COLUMN;
+        # fresh test databases already have the column via create_all.
+        logger.debug("Schema upgrade skipped: %s", e)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup: create DB tables, start bot. Shutdown: cancel tasks, stop bot, dispose engine."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    await _ensure_schema_upgrades()
     cleanup_task = asyncio.create_task(_cleanup_loop())
     bot_task = asyncio.create_task(_bot_retry_loop())
     yield

@@ -31,6 +31,7 @@ kubectl -n "$NAMESPACE" create secret generic pastebin-secrets \
     --from-literal=POSTGRES_USER="$(get_env POSTGRES_USER)" \
     --from-literal=POSTGRES_PASSWORD="$(get_env POSTGRES_PASSWORD)" \
     --from-literal=POSTGRES_DB="$(get_env POSTGRES_DB)" \
+    --from-literal=ADMIN_API_KEY="$(get_env ADMIN_API_KEY)" \
     --from-literal=POSTGRES_SERVER=pastebin-postgres \
     --from-literal=REDIS_HOST=pastebin-redis \
     --dry-run=client -o yaml | kubectl apply -f -

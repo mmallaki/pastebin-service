@@ -79,6 +79,7 @@ async function handleCreate(e) {
         });
         if (!res.ok) { const err = await res.json(); throw new Error(err.detail); }
         const p = await res.json();
+        if (p.delete_token) localStorage.setItem('pb_del_' + p.id, p.delete_token);
         document.getElementById('title').value = '';
         document.getElementById('content').value = '';
         showToast('Paste created');
@@ -112,6 +113,8 @@ function viewPaste(id) {
         return r.json();
     }).then(p => {
         currentShareKey = p.share_key;
+        document.getElementById('btn-delete').style.display =
+            localStorage.getItem('pb_del_' + id) ? '' : 'none';
         document.getElementById('paste-title').textContent = p.title || 'Untitled';
         document.getElementById('paste-lang').textContent = p.language;
         document.getElementById('paste-date').textContent = fmtDate(p.created_at);
@@ -139,11 +142,23 @@ function copyLink() { const u = location.origin + '/view/' + currentShareKey; co
 
 async function deletePaste() {
     if (!currentPasteId) return;
-    if (!confirm('Delete?')) return;
+    const token = localStorage.getItem('pb_del_' + currentPasteId);
+    if (!token) { showToast('No delete token for this paste'); return; }
+    if (!confirm('Delete this paste?')) return;
     try {
-        await fetch(`${API}/pastes/${currentPasteId}`, { method: 'DELETE' });
-        showToast('Deleted');
-        go('home');
+        const res = await fetch(`${API}/pastes/${currentPasteId}`, {
+            method: 'DELETE',
+            headers: { 'X-Delete-Token': token },
+        });
+        if (res.status === 204) {
+            localStorage.removeItem('pb_del_' + currentPasteId);
+            showToast('Deleted');
+            go('home');
+        } else if (res.status === 403) {
+            showToast('Not allowed');
+        } else {
+            showToast('Error');
+        }
     } catch { showToast('Error'); }
 }
 
