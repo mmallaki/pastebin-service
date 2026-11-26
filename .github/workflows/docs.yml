@@ -1,0 +1,16 @@
+name: docs
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the documentation gate
+        run: git clone --depth 1 https://github.com/mmallaki/project-standards /tmp/standards
+      - name: Documentation shape and secret scan
+        run: python3 /tmp/standards/scripts/check-docs.py .
